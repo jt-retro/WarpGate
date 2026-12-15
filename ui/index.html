@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WarpGate</title>
+  <style>
+    :root {
+      --bg-0: #1e1f22;
+      --bg-1: #2b2d31;
+      --bg-2: #313338;
+      --bg-3: #383a40;
+      --bg-hover: #3f4249;
+      --border: #3f4147;
+      --text-0: #f2f3f5;
+      --text-1: #b5bac1;
+      --text-2: #80848e;
+      --brand: #5865f2;
+      --brand-hover: #4752c4;
+      --brand-active: #3c45a5;
+      --green: #23a55a;
+      --amber: #f0b232;
+      --red: #da373c;
+      --font: "gg sans", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg-0);
+      color: var(--text-0);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.4;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: #1a1b1e; border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+    ::-webkit-scrollbar-thumb:hover { background: #4e5058; border: 2px solid transparent; background-clip: content-box; }
+
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* TOP BAR */
+    .topbar {
+      height: 56px;
+      padding: 0 18px;
+      background: var(--bg-0);
+      border-bottom: 1px solid #26282c;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark {
+      width: 32px; height: 32px;
+      border-radius: 9px;
+      background: var(--brand);
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .host-pill {
+      font-size: 11.5px; font-weight: 600; color: var(--text-1);
+      background: var(--bg-1); border: 1px solid var(--border);
+      padding: 2px 8px; border-radius: 6px;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 4px;
+      background: var(--bg-1);
+      padding: 4px;
+      border-radius: 9px;
+      border: 1px solid #26282c;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 13px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav-tab:hover { color: var(--text-0); }
+    .nav-tab.active { background: var(--bg-3); color: var(--text-0); }
+    .live-pip { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: none; }
+    .live-pip.on { display: inline-block; }
+
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    .timer-pill {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(240, 178, 50, 0.16);
+      border: 1px solid rgba(240, 178, 50, 0.4);
+      color: var(--amber);
+      font-size: 12.5px;
+      font-weight: 700;
+      font-family: var(--mono);
+    }
+    .timer-pill.show { display: inline-flex; }
+
+    .btn {
+      appearance: none;
+      border: none;
+      background: var(--bg-3);
+      color: var(--text-0);
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: background 0.12s ease, transform 0.08s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .btn:hover { background: var(--bg-hover); }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--brand); color: #fff; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22); }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-primary:active { background: var(--brand-active); box-shadow: none; }
+    .btn-danger { background: transparent; color: var(--text-2); }
+    .btn-danger:hover { background: var(--red); color: #fff; }
+    .btn-icon { padding: 6px; width: 30px; height: 30px; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .conn-pill:hover { background: var(--bg-3); color: var(--text-0); }
+    .conn-pill.online { color: var(--text-0); border-color: rgba(35, 165, 90, 0.45); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); }
+    .conn-pill.online .status-dot { background: var(--green); }
+    .srv-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .srv-toggle:hover { background: var(--bg-3); color: var(--text-0); }
+    .srv-toggle.on { border-color: rgba(35, 165, 90, 0.5); color: var(--text-0); }
+    .srv-pill-track {
+      width: 30px; height: 16px; border-radius: 99px;
+      background: #4e5058; position: relative; transition: background 0.15s ease;
+    }
+    .srv-toggle.on .srv-pill-track { background: var(--green); }
+    .srv-pill-thumb {
+      width: 12px; height: 12px; border-radius: 50%; background: #fff;
+      position: absolute; top: 2px; left: 2px; transition: transform 0.15s ease;
+    }
+    .srv-toggle.on .srv-pill-thumb { transform: translateX(14px); }
+
+    /* BODY */
+    .body { flex: 1; min-height: 0; display: flex; }
+
+    /* PAIRING SIDEBAR */
+    .sidebar {
+      width: 276px;
+      background: var(--bg-1);
+      border-right: 1px solid #232528;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    .sidebar.hidden { display: none; }
+
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-2);
+    }
+
+    .qr-card {
+      background: var(--bg-0);
+      border: 1px solid #26282c;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .qr-box { width: 188px; height: 188px; background: #fff; border-radius: 10px; padding: 10px; display: grid; place-items: center; }
+    .qr-box img { width: 100%; height: 100%; display: block; }
+
+    .pin-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-1);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .pin-code { font-family: var(--mono); font-size: 16px; font-weight: 700; letter-spacing: 0.16em; }
+
+    .device-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border-radius: 9px; background: var(--bg-0); font-size: 13px; }
+    .device-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .os-ico { width: 28px; height: 28px; border-radius: 7px; background: var(--bg-1); display: grid; place-items: center; flex-shrink: 0; }
+    .dev-meta { min-width: 0; }
+    .dev-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dev-ip { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+    .cam-tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: rgba(35, 165, 90, 0.2); color: #57f287; }
+    .dev-rename { border: none; background: transparent; color: var(--text-2); cursor: pointer; padding: 4px; border-radius: 5px; opacity: 0; transition: opacity 0.12s; }
+    .device-row:hover .dev-rename { opacity: 1; }
+    .dev-rename:hover { background: var(--bg-3); color: var(--text-0); }
+    .dev-rename.revoke:hover { background: var(--red); color: #fff; }
+
+    .approval-bar {
+      display: none;
+      padding: 10px 18px;
+      background: #23273a;
+      border-bottom: 1px solid var(--brand);
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .approval-bar.show { display: flex; }
+    .scheme-seg {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      background: var(--bg-1);
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .scheme-btn {
+      border: none; background: transparent; color: var(--text-2);
+      font-size: 11.5px; font-weight: 700; padding: 4px; border-radius: 6px; cursor: pointer;
+    }
+    .scheme-btn.active { background: var(--bg-3); color: var(--text-0); }
+
+    details.net-opts { background: var(--bg-0); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--text-2); }
+    details.net-opts summary { cursor: pointer; font-weight: 600; color: var(--text-1); }
+    .net-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+    .input, .select, .textarea {
+      background: var(--bg-0);
+      border: 1px solid #26282c;
+      color: var(--text-0);
+      font-family: var(--font);
+      font-size: 13px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--brand); }
+
+    /* MAIN VIEWS */
+    .main-area { flex: 1; min-width: 0; min-height: 0; position: relative; background: var(--bg-2); }
+    .view { display: none; height: 100%; width: 100%; }
+    .view.active { display: grid; }
+
+    /* VIEW 1: FILES + CLIPBOARD */
+    #view-files { grid-template-columns: 1fr 330px; }
+
+    .files-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #26282c; }
+    .col-toolbar {
+      height: 52px;
+      padding: 0 18px;
+      border-bottom: 1px solid #26282c;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .tab-group { display: flex; align-items: center; gap: 4px; }
+    .tab-pill { border: none; background: transparent; color: var(--text-1); font-family: var(--font); font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 7px; cursor: pointer; }
+    .tab-pill:hover, .tab-pill.active { background: var(--bg-3); color: var(--text-0); }
+
+    .upload-progress { display: none; padding: 10px 18px; background: var(--bg-1); border-bottom: 1px solid #26282c; flex-direction: column; gap: 6px; flex-shrink: 0; }
+    .upload-progress.show { display: flex; }
+    .prog-track { height: 6px; background: var(--bg-0); border-radius: 99px; overflow: hidden; }
+    .prog-fill { height: 100%; width: 0%; background: var(--brand); transition: width 0.08s linear; }
+
+    .file-grid {
+      flex: 1; overflow-y: auto; padding: 16px 18px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      align-content: start; gap: 12px;
+    }
+    .file-card { background: var(--bg-1); border: 1px solid #26282c; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+    .file-card:hover { border-color: #4e5058; }
+    .file-preview { height: 134px; background: var(--bg-0); position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+    .file-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .audio-wrap { width: 100%; padding: 14px 12px; }
+    .audio-wrap audio { width: 100%; height: 34px; }
+    .ext-chip { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--text-1); background: var(--bg-2); border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px; }
+    .src-tag { position: absolute; top: 8px; left: 8px; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(30, 31, 34, 0.88); color: var(--text-1); }
+    .src-tag.phone { color: #57f287; }
+    .file-meta { padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; }
+    .file-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-sub { font-size: 11.5px; color: var(--text-2); display: flex; justify-content: space-between; }
+    .file-actions { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+
+    .clip-col { display: flex; flex-direction: column; min-height: 0; background: var(--bg-1); }
+    .clip-feed { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .clip-msg { background: var(--bg-2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; border-left: 3px solid var(--brand); }
+    .clip-msg.phone { border-left-color: var(--green); }
+    .clip-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-2); font-weight: 600; }
+    .clip-body { font-size: 13px; word-break: break-word; white-space: pre-wrap; max-height: 110px; overflow: hidden; }
+    .clip-body a { color: #8ea1ff; text-decoration: none; }
+    .clip-foot { display: flex; gap: 6px; align-items: center; }
+
+    .composer { padding: 12px 14px; border-top: 1px solid #26282c; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+    .composer textarea { resize: none; height: 64px; }
+    .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .checks { display: flex; gap: 10px; font-size: 11.5px; color: var(--text-2); }
+    .checks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+    /* VIEW 2: STREAM DECK EDITOR */
+    #view-deck { grid-template-columns: 1fr 330px; }
+    .deck-pane { padding: 20px; overflow-y: auto; border-right: 1px solid #26282c; }
+    .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .deck-card {
+      position: relative;
+      min-height: 92px;
+      border-radius: 12px;
+      padding: 14px 12px;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: 4px;
+      cursor: pointer;
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+      transition: transform 0.08s ease;
+      user-select: none;
+    }
+    .deck-card:active { transform: translateY(2px); box-shadow: none; }
+    .deck-card .dc-title { font-size: 14px; font-weight: 700; }
+    .deck-card .dc-sub { font-size: 11px; opacity: 0.8; font-family: var(--mono); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .deck-card.editing { outline: 2px solid #fff; outline-offset: 2px; }
+    .deck-actions {
+      position: absolute; top: 6px; right: 6px;
+      display: flex; gap: 4px;
+      opacity: 0; transition: opacity 0.12s ease;
+    }
+    .deck-card:hover .deck-actions, .deck-card.editing .deck-actions { opacity: 1; }
+    .deck-act-btn {
+      width: 24px; height: 24px; border-radius: 6px; border: none;
+      background: rgba(0, 0, 0, 0.42); color: #fff;
+      display: grid; place-items: center; cursor: pointer;
+    }
+    .deck-act-btn:hover { background: rgba(0, 0, 0, 0.72); }
+    .deck-act-btn.del:hover { background: var(--red); }
+
+    .deck-editor { background: var(--bg-1); padding: 18px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11.5px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+    .swatches { display: flex; gap: 8px; }
+    .swatch { width: 26px; height: 26px; border-radius: 7px; border: 2px solid transparent; cursor: pointer; }
+    .swatch.active { border-color: #fff; }
+
+    /* VIEW 3: PHONE CAMERA VIEWER */
+    #view-cam { grid-template-columns: 1fr; }
+    .cam-wrap { display: flex; flex-direction: column; height: 100%; }
+    .cam-stage {
+      flex: 1; min-height: 0; background: #141517;
+      display: flex; align-items: center; justify-content: center;
+      position: relative; padding: 18px;
+    }
+    #pcCamImg { max-width: 100%; max-height: 100%; border-radius: 12px; display: none; }
+    #pcCamImg.show { display: block; }
+    #pcCamImg.mirror { transform: scaleX(-1); }
+
+    /* OVERLAYS */
+    .drop-veil { position: fixed; inset: 0; background: rgba(30, 31, 34, 0.88); display: none; align-items: center; justify-content: center; z-index: 200; pointer-events: none; }
+    .drop-veil.show { display: flex; }
+    .drop-box { border: 2px dashed var(--brand); background: var(--bg-1); border-radius: 16px; padding: 40px 56px; font-size: 18px; font-weight: 700; }
+
+    .lightbox { position: fixed; inset: 0; background: rgba(15, 16, 18, 0.92); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; z-index: 150; }
+    .lightbox.show { display: flex; }
+    .lightbox img, .lightbox video { max-width: 90vw; max-height: 78vh; border-radius: 10px; }
+    .lb-bar { display: flex; align-items: center; gap: 8px; background: var(--bg-1); border: 1px solid var(--border); padding: 8px 12px; border-radius: 10px; }
+
+    .toast-rack { position: fixed; bottom: 18px; right: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 300; }
+    .toast { background: var(--bg-0); border: 1px solid var(--border); color: var(--text-0); padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+    .empty { grid-column: 1 / -1; text-align: center; color: var(--text-2); padding: 48px 16px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </div>
+        <span class="brand-name">WarpGate</span>
+        <span class="host-pill" id="hostPill">PC</span>
+      </div>
+
+      <div class="nav-tabs" id="mainNav">
+        <button class="nav-tab active" data-view="files">Files</button>
+        <button class="nav-tab" data-view="deck">Deck</button>
+        <button class="nav-tab" data-view="cam">Camera <span class="live-pip" id="camPip"></span></button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="timer-pill" id="pcTimerPill">
+          <span id="pcTimerText">00:00</span>
+          <button class="btn btn-sm" id="btnCancelPcTimer" style="padding:2px 7px">Cancel</button>
+        </div>
+        <button class="srv-toggle on" id="btnServerToggle" title="Start or stop local Wi-Fi server">
+          <span id="srvLabel">Server On</span>
+          <span class="srv-pill-track"><span class="srv-pill-thumb"></span></span>
+        </button>
+        <button class="conn-pill" id="btnToggleSidebar">
+          <span class="status-dot"></span>
+          <span id="connLabel">Pair phone</span>
+        </button>
+        <button class="btn" id="btnOpenFolder">Folder</button>
+        <button class="btn btn-primary" id="btnUpload">Send files</button>
+        <input type="file" id="fileInput" multiple style="display:none" />
+      </div>
+    </header>
+
+    <div class="approval-bar" id="approvalBar"></div>
+
+    <div class="body">
+      <aside class="sidebar" id="sidebar">
+        <div class="sec-head">
+          <span>Pair device</span>
+          <button class="btn btn-sm" id="btnHideSidebar">Hide</button>
+        </div>
+
+        <div class="qr-card">
+          <div class="scheme-seg" id="schemeSeg">
+            <button class="scheme-btn active" data-scheme="https">HTTPS (Encrypted)</button>
+            <button class="scheme-btn" data-scheme="http">HTTP</button>
+          </div>
+          <div class="qr-box"><img id="qrImg" alt="QR Code" /></div>
+          <div class="pin-bar">
+            <span class="pin-code" id="pinCode">------</span>
+            <button class="btn btn-sm" id="btnNewPin">Reset</button>
+          </div>
+        </div>
+
+        <div class="sec-head"><span>Devices</span></div>
+        <div id="deviceList" style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-size:12.5px;color:var(--text-2)">None connected</div>
+        </div>
+
+        <details class="net-opts">
+          <summary>Network &amp; Security</summary>
+          <div class="net-body">
+            <select class="select" id="ifaceSelect"></select>
+            <div style="display:flex;gap:6px" id="httpsRow">
+              <input class="input" id="httpsField" readonly style="flex:1;min-width:0;font-family:var(--mono);font-size:11px" />
+              <button class="btn btn-sm" id="btnCopyHttps">Copy</button>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input class="input" id="urlField" readonly style="flex:1;min-width:0;font-family:var(--mono);font-size:11px" />
+              <button class="btn btn-sm" id="btnCopyUrl">HTTP</button>
+            </div>
+            <a class="btn btn-sm" id="linkCaCert" href="/api/ca.crt" download="WarpGate-CA.crt">Download Trust Cert (.crt)</a>
+            <button class="btn btn-sm" id="btnAllowFw" style="display:none">Allow Wi-Fi Firewall</button>
+          </div>
+        </details>
+      </aside>
+
+      <div class="main-area">
+        <!-- VIEW 1: FILES + CLIPBOARD -->
+        <div class="view active" id="view-files">
+          <section class="files-col">
+            <div class="col-toolbar">
+              <div class="tab-group" id="filterTabs">
+                <button class="tab-pill active" data-filter="all">All (<span id="countAll">0</span>)</button>
+                <button class="tab-pill" data-filter="image">Photos</button>
+                <button class="tab-pill" data-filter="media">Media</button>
+                <button class="tab-pill" data-filter="other">Other</button>
+              </div>
+              <input class="input" id="searchFiles" style="width:190px" placeholder="Search" />
+            </div>
+
+            <div class="upload-progress" id="uploadProg">
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-1)">
+                <span id="upName">Uploading...</span>
+                <span id="upPct">0%</span>
+              </div>
+              <div class="prog-track"><div class="prog-fill" id="upFill"></div></div>
+            </div>
+
+            <div class="file-grid" id="fileGrid"></div>
+          </section>
+
+          <section class="clip-col">
+            <div class="col-toolbar">
+              <span style="font-size:14px;font-weight:700">Clipboard</span>
+              <span style="font-size:11.5px;font-weight:600;color:var(--green)">Synced</span>
+            </div>
+            <div class="clip-feed" id="clipFeed"></div>
+            <div class="composer">
+              <textarea class="textarea" id="clipInput" placeholder="Send text or link..."></textarea>
+              <div class="sync-row">
+                <div class="checks">
+                  <label><input type="checkbox" id="chkPcSync" checked /> Auto Ctrl+C</label>
+                  <label><input type="checkbox" id="chkPhoneCopy" checked /> Auto paste</label>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btnSendClip">Send</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW 2: STREAM DECK EDITOR -->
+        <div class="view" id="view-deck">
+          <div class="deck-pane">
+            <div class="deck-grid" id="pcDeckGrid"></div>
+          </div>
+          <aside class="deck-editor">
+            <div style="font-size:14px;font-weight:700" id="deckEditorTitle">Add button</div>
+            <div class="field">
+              <label>Label</label>
+              <input class="input" id="mLabel" placeholder="e.g. Spotify" />
+            </div>
+            <div class="field">
+              <label>Type</label>
+              <select class="select" id="mKind">
+                <option value="hotkey">Hotkey (e.g. ctrl+shift+m)</option>
+                <option value="url">Open URL</option>
+                <option value="app">Launch App (.exe)</option>
+                <option value="action">System Action</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Target</label>
+              <input class="input" id="mValue" placeholder="ctrl+shift+m" />
+            </div>
+            <div class="field">
+              <label>Color</label>
+              <div class="swatches" id="mSwatches">
+                <button class="swatch active" data-col="#5865f2" style="background:#5865f2"></button>
+                <button class="swatch" data-col="#23a55a" style="background:#23a55a"></button>
+                <button class="swatch" data-col="#d97706" style="background:#d97706"></button>
+                <button class="swatch" data-col="#da373c" style="background:#da373c"></button>
+                <button class="swatch" data-col="#4e5058" style="background:#4e5058"></button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" style="flex:1" id="btnAddMacro">Add to Deck</button>
+              <button class="btn" id="btnCancelEdit" style="display:none">Cancel</button>
+            </div>
+          </aside>
+        </div>
+
+        <!-- VIEW 3: PHONE CAMERA VIEWER -->
+        <div class="view" id="view-cam">
+          <div class="cam-wrap">
+            <div class="col-toolbar" style="background:var(--bg-1)">
+              <span style="font-size:14px;font-weight:700" id="camStateText">Camera offline</span>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm" id="btnMirrorCam">Mirror</button>
+                <button class="btn btn-sm" id="btnSnapCopy">Copy snapshot</button>
+                <button class="btn btn-primary btn-sm" id="btnSnapSave">Save photo</button>
+              </div>
+            </div>
+            <div class="cam-stage">
+              <img id="pcCamImg" alt="Live Phone Camera" />
+              <div id="camEmpty" style="color:var(--text-2);font-size:13.5px">Start Wireless Camera from the Deck tab on your phone.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="drop-veil" id="dropVeil"><div class="drop-box">Drop to upload</div></div>
+
+  <div class="lightbox" id="lightbox">
+    <div id="lbContent"></div>
+    <div class="lb-bar">
+      <span id="lbName" style="font-size:13px;font-weight:600;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      <a class="btn btn-primary btn-sm" id="lbSave" download>Download</a>
+      <button class="btn btn-sm" id="lbReveal">Folder</button>
+      <button class="btn btn-sm" id="lbClose">Close</button>
+    </div>
+  </div>
+
+  <div class="toast-rack" id="toastRack"></div>
+
+  <script>
+    (() => {
+      const IS_TAURI = Boolean(window.__TAURI__ && window.__TAURI__.core);
+      const API = IS_TAURI ? "http://127.0.0.1:8765" : "";
+      const WS_BASE = IS_TAURI
+        ? "ws://127.0.0.1:8765"
+        : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+      let serverOn = true;
+      let reconnectTimer = null;
+      let state = { files: [], clips: [], phones: [], interfaces: [], macros: [], timer: {}, cam_live: false };
+      let ws = null, camWs = null, camBlobUrl = null;
+      let selectedIp = "", qrScheme = "https", activeFilter = "all", searchQ = "", sidebarManual = false, lbFile = null;
+      let macroColor = "#5865f2";
+      let editingMacroId = null;
+
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+      const fmtSize = (b) => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
+      const fmtMMSS = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+      function toast(msg) {
+        const el = document.createElement("div");
+        el.className = "toast";
+        el.textContent = msg;
+        document.getElementById("toastRack").appendChild(el);
+        setTimeout(() => el.remove(), 2400);
+      }
+
+      // Main Navigation
+      document.getElementById("mainNav").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-view]");
+        if (!b) return;
+        document.querySelectorAll("#mainNav .nav-tab").forEach(x => x.classList.remove("active"));
+        document.querySelectorAll(".main-area .view").forEach(v => v.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("view-" + b.dataset.view).classList.add("active");
+        if (b.dataset.view === "cam") connectCamViewer();
+      });
+
+      function connect() {
+        if (!serverOn) return;
+        if (ws && ws.readyState <= 1) return;
+        ws = new WebSocket(`${WS_BASE}/ws/desktop`);
+        ws.onmessage = (ev) => {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "state") {
+            state = msg.data;
+            renderAll();
+          } else if (msg.type === "files_updated") {
+            state.files = msg.files || [];
+            renderFiles();
+            if (msg.uploaded && msg.origin === "phone") toast("Received " + msg.uploaded);
+          } else if (msg.type === "clip_added") {
+            state.clips = [msg.clip, ...(state.clips || []).filter(c => c.id !== msg.clip.id)].slice(0, 60);
+            renderClips();
+          } else if (msg.type === "clips_updated") {
+            state.clips = msg.clips || [];
+            renderClips();
+          } else if (msg.type === "phones_updated") {
+            state.phones = msg.phones || [];
+            renderPhones();
+          } else if (msg.type === "pending_updated") {
+            state.pending = msg.pending || [];
+            renderPending();
+          } else if (msg.type === "macros_updated") {
+            state.macros = msg.macros || [];
+            renderDeck();
+          } else if (msg.type === "timer_updated") {
+            state.timer = msg.timer;
+            renderTimer();
+          } else if (msg.type === "cam_status") {
+            state.cam_live = !!msg.live;
+            state.cam_owner_name = msg.owner_name || "";
+            state.cam_owner_ip = msg.owner_ip || "";
+            renderCamStatus();
+            if (state.cam_live) connectCamViewer();
+          }
+        };
+        ws.onclose = () => { ws = null; if (serverOn) { clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, 1500); } };
+      }
+
+      function renderAll() {
+        document.getElementById("hostPill").textContent = state.hostname || "PC";
+        document.getElementById("pinCode").textContent = state.pin || "------";
+        document.getElementById("chkPcSync").checked = !!state.auto_sync_pc_clip;
+        document.getElementById("chkPhoneCopy").checked = !!state.auto_copy_from_phone;
+
+        const sel = document.getElementById("ifaceSelect");
+        const prev = sel.value;
+        const ifaces = state.interfaces || [];
+        sel.innerHTML = ifaces.map(i => `<option value="${esc(i.ip)}">${esc(i.name)} (${esc(i.ip)})</option>`).join("");
+        sel.value = (prev && ifaces.some(i => i.ip === prev)) ? prev : (ifaces[0]?.ip || "127.0.0.1");
+        selectedIp = sel.value;
+        refreshQr();
+
+        renderPhones();
+        renderPending();
+        renderFiles();
+        renderClips();
+        renderDeck();
+        renderTimer();
+        renderCamStatus();
+      }
+
+      function refreshQr() {
+        const ip = selectedIp || state.interfaces?.[0]?.ip || "127.0.0.1";
+        document.getElementById("urlField").value = `http://${ip}:${state.port}/phone?token=${state.pin}`;
+        if (state.https_port) {
+          document.getElementById("httpsRow").style.display = "flex";
+          document.getElementById("httpsField").value = `https://${ip}:${state.https_port}/phone?token=${state.pin}`;
+        } else {
+          document.getElementById("httpsRow").style.display = "none";
+          qrScheme = "http";
+        }
+        document.getElementById("qrImg").src = `${API}/api/qr.svg?ip=${encodeURIComponent(ip)}&scheme=${qrScheme}&t=${Date.now()}`;
+      }
+
+      document.getElementById("schemeSeg").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-scheme]");
+        if (!b) return;
+        qrScheme = b.dataset.scheme;
+        document.querySelectorAll("#schemeSeg .scheme-btn").forEach(x => x.classList.toggle("active", x.dataset.scheme === qrScheme));
+        refreshQr();
+      });
+
+      function renderPending() {
+        const list = state.pending || [];
+        const bar = document.getElementById("approvalBar");
+        if (!list.length) {
+          bar.classList.remove("show");
+          bar.innerHTML = "";
+          return;
+        }
+        const p = list[0];
+        bar.innerHTML = `
+          <div style="display:flex;align-items:center;gap:10px;font-size:13px">
+            <div class="os-ico">${osIconSvg(p.os)}</div>
+            <div><strong>${esc(p.name)}</strong> <span class="dev-ip">(${esc(p.ip)})</span> wants to connect</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary btn-sm" data-app-act="allow" data-ip="${esc(p.ip)}">Allow</button>
+            <button class="btn btn-danger btn-sm" style="background:rgba(218,55,60,0.2);color:#f87171" data-app-act="deny" data-ip="${esc(p.ip)}">Deny</button>
+          </div>
+        `;
+        bar.classList.add("show");
+      }
+
+      document.getElementById("approvalBar").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-app-act]");
+        if (!b) return;
+        const ep = b.dataset.appAct === "allow" ? "/api/devices/approve" : "/api/devices/deny";
+        const r = await fetch(API + ep, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ip: b.dataset.ip })
+        });
+        if (r.ok) toast(b.dataset.appAct === "allow" ? "Device approved" : "Device denied");
+      });
+
+      function renderTimer() {
+        const t = state.timer || {};
+        const pill = document.getElementById("pcTimerPill");
+        if (t.active && t.remaining > 0) {
+          document.getElementById("pcTimerText").textContent = `${t.mode.toUpperCase()} ${fmtMMSS(t.remaining)}`;
+          pill.classList.add("show");
+        } else {
+          pill.classList.remove("show");
+        }
+      }
+      document.getElementById("btnCancelPcTimer").onclick = () => fetch(API + "/api/timer", { method: "DELETE" });
+
+      function osIconSvg(os) {
+        if (os === "apple") {
+          return `<svg width="16" height="16" viewBox="0 0 24 24" fill="#f2f3f5"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.7-.115 1.85-.99 2.97 1.07.08 2.15-.53 2.81-1.34z"/></svg>`;
+        }
+        if (os === "android") {
+          return `<svg width="16" height="16" viewBox="0 0 24 24" fill="#3ddc84"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.463 11.463 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>`;
+        }
+        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b5bac1" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`;
+      }
+
+      function renderPhones() {
+        const phones = state.phones || [];
+        const pill = document.getElementById("btnToggleSidebar");
+        const lbl = document.getElementById("connLabel");
+        const list = document.getElementById("deviceList");
+        const sb = document.getElementById("sidebar");
+
+        if (phones.length) {
+          pill.classList.add("online");
+          lbl.textContent = phones.length === 1 ? phones[0].name : `${phones.length} devices`;
+          list.innerHTML = phones.map(p => `
+            <div class="device-row">
+              <div class="device-left">
+                <div class="os-ico">${osIconSvg(p.os)}</div>
+                <div class="dev-meta">
+                  <div class="dev-name">
+                    <span>${esc(p.name)}</span>
+                    ${p.camera_active ? `<span class="cam-tag">Cam</span>` : ""}
+                  </div>
+                  <div class="dev-ip">${esc(p.ip)}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:2px">
+                <button class="dev-rename" title="Rename" data-rename-ip="${esc(p.ip)}" data-cur-name="${esc(p.name)}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                </button>
+                <button class="dev-rename revoke" title="Revoke access" data-revoke-ip="${esc(p.ip)}" data-cur-name="${esc(p.name)}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                </button>
+              </div>
+            </div>
+          `).join("");
+          if (!sidebarManual) sb.classList.add("hidden");
+        } else {
+          pill.classList.remove("online");
+          lbl.textContent = "Pair phone";
+          list.innerHTML = `<div style="font-size:12.5px;color:var(--text-2)">None connected</div>`;
+          if (!sidebarManual) sb.classList.remove("hidden");
+        }
+      }
+
+      document.getElementById("deviceList").addEventListener("click", async (e) => {
+        const rev = e.target.closest("[data-revoke-ip]");
+        if (rev) {
+          if (!confirm(`Revoke access for ${rev.dataset.curName} (${rev.dataset.revokeIp})?`)) return;
+          const r = await fetch(API + "/api/devices/revoke", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ip: rev.dataset.revokeIp })
+          });
+          if (r.ok) toast("Access revoked");
+          return;
+        }
+        const btn = e.target.closest("[data-rename-ip]");
+        if (!btn) return;
+        const ip = btn.dataset.renameIp;
+        const cur = btn.dataset.curName || "";
+        const next = prompt(`Name for ${ip}:`, cur);
+        if (next === null) return;
+        const r = await fetch(API + "/api/devices/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ip, name: next.trim() })
+        });
+        if (r.ok) toast("Device renamed");
+      });
+
+      // FILES
+      function renderFiles() {
+        const all = state.files || [];
+        document.getElementById("countAll").textContent = all.length;
+        const grid = document.getElementById("fileGrid");
+        const list = all.filter(f => {
+          if (activeFilter === "image" && f.kind !== "image") return false;
+          if (activeFilter === "media" && f.kind !== "audio" && f.kind !== "video") return false;
+          if (activeFilter === "other" && (f.kind === "image" || f.kind === "audio" || f.kind === "video")) return false;
+          if (searchQ && !f.name.toLowerCase().includes(searchQ)) return false;
+          return true;
+        });
+
+        if (!list.length) {
+          grid.innerHTML = `<div class="empty">${all.length ? "No matching files." : "Drop files here or click Send files."}</div>`;
+          return;
+        }
+
+        grid.innerHTML = list.map(f => {
+          const dl = `${API}/api/files/download/${encodeURIComponent(f.name)}`;
+          const inline = `${dl}?inline=1`;
+          let preview = "";
+          if (f.kind === "image") {
+            preview = `<div class="file-preview" data-act="preview" data-kind="image" data-file="${esc(f.name)}"><img src="${inline}" loading="lazy" alt="" /><span class="src-tag ${f.origin === "phone" ? "phone" : ""}">${f.origin === "phone" ? "Phone" : "PC"}</span></div>`;
+          } else if (f.kind === "audio") {
+            preview = `<div class="file-preview" style="cursor:default"><div class="audio-wrap"><audio controls preload="metadata" src="${inline}"></audio></div><span class="src-tag ${f.origin === "phone" ? "phone" : ""}">${f.origin === "phone" ? "Phone" : "PC"}</span></div>`;
+          } else if (f.kind === "video") {
+            preview = `<div class="file-preview" data-act="preview" data-kind="video" data-file="${esc(f.name)}"><span class="ext-chip">VIDEO</span><span class="src-tag ${f.origin === "phone" ? "phone" : ""}">${f.origin === "phone" ? "Phone" : "PC"}</span></div>`;
+          } else {
+            const ext = (f.name.split(".").pop() || "FILE").slice(0, 5).toUpperCase();
+            preview = `<div class="file-preview" data-act="reveal" data-file="${esc(f.name)}"><span class="ext-chip">${esc(ext)}</span><span class="src-tag ${f.origin === "phone" ? "phone" : ""}">${f.origin === "phone" ? "Phone" : "PC"}</span></div>`;
+          }
+          return `
+            <div class="file-card">
+              ${preview}
+              <div class="file-meta">
+                <div class="file-name" title="${esc(f.name)}">${esc(f.name)}</div>
+                <div class="file-sub"><span>${fmtSize(f.size)}</span><span>${esc(f.time)}</span></div>
+                <div class="file-actions">
+                  <a class="btn btn-primary btn-sm" style="flex:1" href="${dl}" download>Download</a>
+                  <button class="btn btn-icon" title="Show in folder" data-act="reveal" data-file="${esc(f.name)}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  </button>
+                  <button class="btn btn-icon btn-danger" title="Delete" data-act="delete" data-file="${esc(f.name)}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      document.getElementById("fileGrid").addEventListener("click", async (e) => {
+        const el = e.target.closest("[data-act]");
+        if (!el) return;
+        const act = el.dataset.act, filename = el.dataset.file;
+        if (!filename) return;
+        if (act === "delete") {
+          const r = await fetch(`${API}/api/files/${encodeURIComponent(filename)}`, { method: "DELETE" });
+          if (r.ok) { const d = await r.json(); if (d.files) { state.files = d.files; renderFiles(); } toast("Deleted"); }
+        } else if (act === "reveal") {
+          await fetch(API + "/api/files/reveal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename }) });
+        } else if (act === "preview") {
+          openLightbox(filename, el.dataset.kind || "image");
+        }
+      });
+
+      // CLIPBOARD
+      function renderClips() {
+        const clips = state.clips || [];
+        const feed = document.getElementById("clipFeed");
+        if (!clips.length) { feed.innerHTML = `<div class="empty" style="padding:32px 12px">No clipboard items.</div>`; return; }
+        feed.innerHTML = clips.map((c, idx) => {
+          const body = c.is_url ? `<a href="${esc(c.text)}" target="_blank" rel="noopener">${esc(c.text)}</a>` : esc(c.text);
+          return `
+            <div class="clip-msg ${c.source === "phone" ? "phone" : ""}">
+              <div class="clip-head"><span>${esc(c.device)}</span><span>${esc(c.time)}</span></div>
+              <div class="clip-body">${body}</div>
+              <div class="clip-foot">
+                <button class="btn btn-sm" data-clip-act="copy" data-idx="${idx}">Copy</button>
+                ${c.is_url ? `<a class="btn btn-primary btn-sm" href="${esc(c.text)}" target="_blank">Open</a>` : ""}
+                <button class="btn btn-icon btn-danger" style="margin-left:auto;width:26px;height:26px" data-clip-act="del" data-id="${esc(c.id)}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      document.getElementById("clipFeed").addEventListener("click", async (e) => {
+        const el = e.target.closest("[data-clip-act]");
+        if (!el) return;
+        if (el.dataset.clipAct === "copy") {
+          const item = (state.clips || [])[Number(el.dataset.idx)];
+          if (!item) return;
+          await fetch(API + "/api/clips/copy-to-pc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: item.text }) });
+          toast("Copied");
+        } else if (el.dataset.clipAct === "del") {
+          await fetch(`${API}/api/clips/${encodeURIComponent(el.dataset.id)}`, { method: "DELETE" });
+        }
+      });
+
+      // STREAM DECK EDITOR
+      function setMacroSwatch(col) {
+        macroColor = col || "#5865f2";
+        document.querySelectorAll("#mSwatches .swatch").forEach(x => x.classList.toggle("active", x.dataset.col === macroColor));
+      }
+
+      function resetDeckEditor() {
+        editingMacroId = null;
+        document.getElementById("deckEditorTitle").textContent = "Add button";
+        document.getElementById("btnAddMacro").textContent = "Add to Deck";
+        document.getElementById("btnCancelEdit").style.display = "none";
+        document.getElementById("mLabel").value = "";
+        document.getElementById("mKind").value = "hotkey";
+        document.getElementById("mValue").value = "";
+        setMacroSwatch("#5865f2");
+        renderDeck();
+      }
+
+      function startEditMacro(m) {
+        editingMacroId = m.id;
+        document.getElementById("deckEditorTitle").textContent = "Edit button";
+        document.getElementById("btnAddMacro").textContent = "Save changes";
+        document.getElementById("btnCancelEdit").style.display = "inline-flex";
+        document.getElementById("mLabel").value = m.label || "";
+        document.getElementById("mKind").value = m.kind || "hotkey";
+        document.getElementById("mValue").value = m.value || "";
+        setMacroSwatch(m.color || "#5865f2");
+        renderDeck();
+        document.getElementById("mLabel").focus();
+      }
+
+      function renderDeck() {
+        const grid = document.getElementById("pcDeckGrid");
+        const macros = state.macros || [];
+        if (!macros.length) { grid.innerHTML = `<div class="empty">No macro buttons.</div>`; return; }
+        grid.innerHTML = macros.map(m => `
+          <div class="deck-card ${editingMacroId === m.id ? "editing" : ""}" style="background:${esc(m.color || '#4e5058')}" data-run-id="${esc(m.id)}">
+            <div class="deck-actions">
+              <button class="deck-act-btn" title="Edit" data-edit-id="${esc(m.id)}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+              <button class="deck-act-btn del" title="Remove" data-del-id="${esc(m.id)}">&times;</button>
+            </div>
+            <div class="dc-title">${esc(m.label)}</div>
+            <div class="dc-sub">${esc(m.value)}</div>
+          </div>
+        `).join("");
+      }
+
+      document.getElementById("pcDeckGrid").addEventListener("click", async (e) => {
+        const edit = e.target.closest("[data-edit-id]");
+        if (edit) {
+          e.stopPropagation();
+          const found = (state.macros || []).find(x => x.id === edit.dataset.editId);
+          if (found) startEditMacro(found);
+          return;
+        }
+        const del = e.target.closest("[data-del-id]");
+        if (del) {
+          e.stopPropagation();
+          if (editingMacroId === del.dataset.delId) resetDeckEditor();
+          await fetch(`${API}/api/macros/${encodeURIComponent(del.dataset.delId)}`, { method: "DELETE" });
+          toast("Removed button");
+          return;
+        }
+        const card = e.target.closest("[data-run-id]");
+        if (card) {
+          await fetch(`${API}/api/macros/${encodeURIComponent(card.dataset.runId)}/run`, { method: "POST" });
+          toast("Triggered");
+        }
+      });
+
+      document.getElementById("btnCancelEdit").onclick = resetDeckEditor;
+
+      document.getElementById("mSwatches").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-col]");
+        if (!b) return;
+        setMacroSwatch(b.dataset.col);
+      });
+
+      document.getElementById("mKind").onchange = (e) => {
+        const ph = { hotkey: "ctrl+shift+m", url: "https://youtube.com", app: "notepad.exe", action: "screenshot_save" };
+        document.getElementById("mValue").placeholder = ph[e.target.value] || "";
+      };
+
+      document.getElementById("btnAddMacro").onclick = async () => {
+        const label = document.getElementById("mLabel").value.trim();
+        const kind = document.getElementById("mKind").value;
+        const value = document.getElementById("mValue").value.trim();
+        if (!label || !value) { toast("Enter label and target"); return; }
+
+        if (editingMacroId) {
+          const r = await fetch(`${API}/api/macros/${encodeURIComponent(editingMacroId)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ label, kind, value, color: macroColor })
+          });
+          if (r.ok) {
+            resetDeckEditor();
+            toast("Saved changes");
+          }
+        } else {
+          const r = await fetch(API + "/api/macros", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ label, kind, value, color: macroColor })
+          });
+          if (r.ok) {
+            resetDeckEditor();
+            toast("Added to deck");
+          }
+        }
+      };
+
+      // PHONE CAMERA VIEWER
+      function renderCamStatus() {
+        const live = !!state.cam_live;
+        document.getElementById("camPip").classList.toggle("on", live);
+        const owner = state.cam_owner_name
+          ? `${state.cam_owner_name}${state.cam_owner_ip ? " (" + state.cam_owner_ip + ")" : ""} — Camera`
+          : "Phone camera live";
+        document.getElementById("camStateText").textContent = live ? owner : "Camera offline";
+        if (!live) {
+          document.getElementById("pcCamImg").classList.remove("show");
+          document.getElementById("camEmpty").style.display = "block";
+        }
+      }
+
+      function connectCamViewer() {
+        if (camWs && camWs.readyState <= 1) return;
+        if (!serverOn) return;
+        camWs = new WebSocket(`${WS_BASE}/ws/cam-out`);
+        camWs.binaryType = "blob";
+        camWs.onmessage = (ev) => {
+          if (!(ev.data instanceof Blob)) return;
+          const img = document.getElementById("pcCamImg");
+          const next = URL.createObjectURL(ev.data);
+          img.src = next;
+          img.classList.add("show");
+          document.getElementById("camEmpty").style.display = "none";
+          if (camBlobUrl) URL.revokeObjectURL(camBlobUrl);
+          camBlobUrl = next;
+        };
+        camWs.onclose = () => { camWs = null; };
+      }
+
+      document.getElementById("btnMirrorCam").onclick = () => document.getElementById("pcCamImg").classList.toggle("mirror");
+      document.getElementById("btnSnapCopy").onclick = async () => {
+        const r = await fetch(API + "/api/cam/snapshot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ save: false, copy: true }) });
+        toast(r.ok ? "Copied to clipboard" : "No live frame");
+      };
+      document.getElementById("btnSnapSave").onclick = async () => {
+        const r = await fetch(API + "/api/cam/snapshot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ save: true, copy: true }) });
+        toast(r.ok ? "Saved & copied" : "No live frame");
+      };
+
+      // LIGHTBOX, DRAG/DROP, PASTE, MISC
+      function openLightbox(name, kind) {
+        lbFile = name;
+        const url = `${API}/api/files/download/${encodeURIComponent(name)}?inline=1`;
+        document.getElementById("lbContent").innerHTML = kind === "video" ? `<video src="${url}" controls autoplay></video>` : `<img src="${url}" alt="" />`;
+        document.getElementById("lbName").textContent = name;
+        document.getElementById("lbSave").href = `${API}/api/files/download/${encodeURIComponent(name)}`;
+        document.getElementById("lightbox").classList.add("show");
+      }
+      function closeLb() { document.getElementById("lightbox").classList.remove("show"); document.getElementById("lbContent").innerHTML = ""; }
+      document.getElementById("lbClose").onclick = closeLb;
+      document.getElementById("lbReveal").onclick = () => lbFile && fetch(API + "/api/files/reveal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename: lbFile }) });
+      document.getElementById("lightbox").onclick = (e) => { if (e.target.id === "lightbox") closeLb(); };
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLb(); });
+
+      async function uploadFiles(fileList) {
+        const list = Array.from(fileList || []);
+        if (!list.length) return;
+        const bar = document.getElementById("uploadProg"), fill = document.getElementById("upFill"), nameEl = document.getElementById("upName"), pctEl = document.getElementById("upPct");
+        bar.classList.add("show");
+        for (let i = 0; i < list.length; i++) {
+          const f = list[i], fname = f.name || `Image_${Date.now()}.png`;
+          nameEl.textContent = `${fname} (${i + 1}/${list.length})`;
+          await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", `${API}/api/files/upload?filename=${encodeURIComponent(fname)}&origin=pc`);
+            xhr.upload.onprogress = (e) => { if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); fill.style.width = p + "%"; pctEl.textContent = p + "%"; } };
+            xhr.onload = () => resolve(); xhr.onerror = () => resolve(); xhr.send(f);
+          });
+        }
+        bar.classList.remove("show"); fill.style.width = "0%";
+        toast(`Sent ${list.length} file${list.length === 1 ? "" : "s"}`);
+      }
+
+      let dragCount = 0;
+      const veil = document.getElementById("dropVeil");
+      window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types?.includes("Files")) { dragCount++; veil.classList.add("show"); } });
+      window.addEventListener("dragover", (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
+      window.addEventListener("dragleave", () => { dragCount = Math.max(0, dragCount - 1); if (dragCount === 0) veil.classList.remove("show"); });
+      window.addEventListener("drop", (e) => { e.preventDefault(); dragCount = 0; veil.classList.remove("show"); if (e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files); });
+
+      window.addEventListener("paste", async (e) => {
+        const items = Array.from(e.clipboardData?.items || []);
+        const img = items.find(it => it.type.startsWith("image/"));
+        if (img) {
+          e.preventDefault();
+          const blob = img.getAsFile();
+          if (blob) {
+            const ext = (img.type.split("/")[1] || "png").replace("jpeg", "jpg");
+            const stamp = new Date().toISOString().replace(/[:.T-]/g, "").slice(0, 14);
+            uploadFiles([new File([blob], `Paste_${stamp}.${ext}`, { type: blob.type })]);
+          }
+          return;
+        }
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        if (tag !== "textarea" && tag !== "input") {
+          const text = e.clipboardData?.getData("text/plain")?.trim();
+          if (text) {
+            e.preventDefault();
+            await fetch(API + "/api/clips/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+            toast("Sent text");
+          }
+        }
+      });
+
+      document.getElementById("btnUpload").onclick = () => document.getElementById("fileInput").click();
+      document.getElementById("fileInput").onchange = (e) => { uploadFiles(e.target.files); e.target.value = ""; };
+      document.getElementById("btnOpenFolder").onclick = () => fetch(API + "/api/files/reveal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename: "" }) });
+      document.getElementById("btnToggleSidebar").onclick = () => { sidebarManual = true; document.getElementById("sidebar").classList.toggle("hidden"); };
+      document.getElementById("btnHideSidebar").onclick = () => { sidebarManual = true; document.getElementById("sidebar").classList.add("hidden"); };
+      document.getElementById("ifaceSelect").onchange = (e) => { selectedIp = e.target.value; refreshQr(); };
+      document.getElementById("btnCopyUrl").onclick = async () => { await navigator.clipboard.writeText(document.getElementById("urlField").value); toast("HTTP link copied"); };
+      document.getElementById("btnCopyHttps").onclick = async () => { await navigator.clipboard.writeText(document.getElementById("httpsField").value); toast("HTTPS link copied"); };
+      document.getElementById("btnNewPin").onclick = async () => { await fetch(API + "/api/rotate-pin", { method: "POST" }); toast("Code reset"); };
+
+      document.getElementById("filterTabs").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-filter]");
+        if (!b) return;
+        document.querySelectorAll("#filterTabs .tab-pill").forEach(x => x.classList.remove("active"));
+        b.classList.add("active"); activeFilter = b.dataset.filter; renderFiles();
+      });
+      document.getElementById("searchFiles").oninput = (e) => { searchQ = e.target.value.trim().toLowerCase(); renderFiles(); };
+
+      async function sendClip() {
+        const box = document.getElementById("clipInput"), text = box.value.trim();
+        if (!text) return;
+        const r = await fetch(API + "/api/clips/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+        if (r.ok) box.value = "";
+      }
+      document.getElementById("btnSendClip").onclick = sendClip;
+      document.getElementById("clipInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendClip(); } });
+
+      async function saveToggles() {
+        await fetch(API + "/api/settings", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto_sync_pc_clip: document.getElementById("chkPcSync").checked, auto_copy_from_phone: document.getElementById("chkPhoneCopy").checked })
+        });
+      }
+      document.getElementById("chkPcSync").onchange = saveToggles;
+      document.getElementById("chkPhoneCopy").onchange = saveToggles;
+
+      if (IS_TAURI) {
+        document.getElementById("linkCaCert").href = API + "/api/ca.crt";
+        const fwBtn = document.getElementById("btnAllowFw");
+        fwBtn.style.display = "inline-flex";
+        fwBtn.onclick = async () => {
+          try {
+            await window.__TAURI__.core.invoke("allow_firewall");
+            toast("Firewall permission requested");
+          } catch { toast("Failed to open firewall prompt"); }
+        };
+        document.getElementById("btnOpenFolder").onclick = () => window.__TAURI__.core.invoke("open_drop_folder");
+      }
+
+      function applyServerUI(on) {
+        serverOn = !!on;
+        const btn = document.getElementById("btnServerToggle");
+        btn.classList.toggle("on", serverOn);
+        document.getElementById("srvLabel").textContent = serverOn ? "Server On" : "Server Off";
+        if (serverOn) {
+          setTimeout(connect, 350);
+        } else {
+          clearTimeout(reconnectTimer);
+          if (ws) { try { ws.close(); } catch {} ws = null; }
+          if (camWs) { try { camWs.close(); } catch {} camWs = null; }
+          state.phones = [];
+          state.pending = [];
+          state.cam_live = false;
+          renderPhones();
+          renderPending();
+          renderCamStatus();
+          document.getElementById("connLabel").textContent = "Server off";
+        }
+      }
+
+      document.getElementById("btnServerToggle").onclick = async () => {
+        if (!IS_TAURI) {
+          toast("Server toggle available in desktop app");
+          return;
+        }
+        try {
+          const running = await window.__TAURI__.core.invoke("toggle_server");
+          applyServerUI(running);
+          toast(running ? "Server started" : "Server stopped");
+        } catch (e) {
+          toast("Server error: " + e);
+        }
+      };
+
+      if (IS_TAURI && window.__TAURI__.event) {
+        window.__TAURI__.event.listen("server-status", (ev) => applyServerUI(Boolean(ev.payload)));
+        window.__TAURI__.core.invoke("get_server_status").then((running) => {
+          applyServerUI(running);
+        }).catch(() => connect());
+      } else {
+        connect();
+      }
+    })();
+  </script>
+</body>
+</html>

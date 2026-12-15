@@ -1,0 +1,21 @@
+# Rust / Tauri build artifacts
+/src-tauri/target/
+/target/
+*.exe
+**/*.rs.bk
+
+# Generated private certificates & local config (auto-generated per PC)
+*.pem
+*.key
+*.crt
+.cert_ips.txt
+trusted_devices.json
+devices.json
+macros.json
+WarpDrop/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
