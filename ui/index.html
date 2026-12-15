@@ -1300,10 +1300,16 @@
         const fwBtn = document.getElementById("btnAllowFw");
         fwBtn.style.display = "inline-flex";
         fwBtn.onclick = async () => {
+          fwBtn.disabled = true;
+          toast("Approve the Windows admin prompt to allow Wi-Fi access");
           try {
             await window.__TAURI__.core.invoke("allow_firewall");
-            toast("Firewall permission requested");
-          } catch { toast("Failed to open firewall prompt"); }
+            toast("Wi-Fi Firewall allowed — rescan QR code");
+          } catch (e) {
+            toast(String(e || "Firewall prompt cancelled"));
+          } finally {
+            fwBtn.disabled = false;
+          }
         };
         document.getElementById("btnOpenFolder").onclick = () => window.__TAURI__.core.invoke("open_drop_folder");
         window.__TAURI__.core.invoke("get_drop_dir").then((d) => renderDropDir(d)).catch(() => {});

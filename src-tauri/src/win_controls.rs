@@ -20,8 +20,8 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFOEXW, SRCCOPY,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
-    GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
+    GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
 use windows::Win32::System::Com::{
@@ -57,6 +57,8 @@ pub struct LanInterface {
     pub ip: String,
     pub score: i32,
     pub recommended: bool,
+    #[serde(skip)]
+    pub prefix_len: u8,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -677,7 +679,7 @@ pub fn launch_app_on_pc(target: &str) -> Result<(), String> {
 }
 
 // ==================== LAN INTERFACE DETECTION ====================
-fn interface_priority(name: &str, ip: Ipv4Addr) -> i32 {
+fn interface_priority(name: &str, ip: Ipv4Addr, has_gateway: bool) -> i32 {
     if ip.is_loopback() || ip.is_link_local() {
         return -1000;
     }
@@ -694,6 +696,10 @@ fn interface_priority(name: &str, ip: Ipv4Addr) -> i32 {
         score += 10;
     }
 
+    if has_gateway {
+        score += 50;
+    }
+
     if ["wi-fi", "wifi", "wlan", "wireless"].iter().any(|k| low.contains(k)) {
         score += 40;
     } else if low.contains("ethernet")
@@ -706,19 +712,23 @@ fn interface_priority(name: &str, ip: Ipv4Addr) -> i32 {
 
     if [
         "radmin", "hamachi", "zerotier", "tailscale", "vpn", "vethernet", "wsl", "docker",
-        "vmware", "virtualbox", "loopback", "tap-", "tun",
+        "vmware", "virtualbox", "virtual", "loopback", "tap-", "tun", "nordlynx", "wireguard",
+        "proton", "openvpn", "cloudflare", "warp", "bluetooth", "hyper-v",
     ]
     .iter()
     .any(|k| low.contains(k))
     {
-        score -= 90;
+        score -= 120;
     }
     score
 }
 
 pub fn get_lan_interfaces() -> Vec<LanInterface> {
     let mut results = Vec::new();
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let flags = GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_INCLUDE_GATEWAYS;
     let mut buf_len: u32 = 16384;
     let mut buf = vec![0u8; buf_len as usize];
 
@@ -752,6 +762,7 @@ pub fn get_lan_interfaces() -> Vec<LanInterface> {
                     } else {
                         "Adapter".to_string()
                     };
+                    let has_gateway = !adapter.FirstGatewayAddress.is_null();
                     let mut ua = adapter.FirstUnicastAddress;
                     while !ua.is_null() {
                         let addr_ref = &*ua;
@@ -760,12 +771,18 @@ pub fn get_lan_interfaces() -> Vec<LanInterface> {
                             let sin = &*(sa as *const SOCKADDR_IN);
                             let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr));
                             if !ip.is_loopback() && !ip.is_link_local() {
-                                let score = interface_priority(&friendly, ip);
+                                let score = interface_priority(&friendly, ip, has_gateway);
+                                let prefix_len = if addr_ref.OnLinkPrefixLength > 0 && addr_ref.OnLinkPrefixLength <= 32 {
+                                    addr_ref.OnLinkPrefixLength
+                                } else {
+                                    24
+                                };
                                 results.push(LanInterface {
                                     name: friendly.clone(),
                                     ip: ip.to_string(),
                                     score,
                                     recommended: false,
+                                    prefix_len,
                                 });
                             }
                         }
@@ -786,6 +803,7 @@ pub fn get_lan_interfaces() -> Vec<LanInterface> {
             ip: "127.0.0.1".to_string(),
             score: 0,
             recommended: true,
+            prefix_len: 8,
         });
     }
     results
@@ -802,6 +820,7 @@ pub fn get_safe_lan_interfaces() -> Vec<LanInterface> {
             ip: "127.0.0.1".to_string(),
             score: 0,
             recommended: true,
+            prefix_len: 8,
         }]
     } else {
         safe
@@ -818,12 +837,13 @@ pub fn is_allowed_lan_ip(ip_str: &str) -> bool {
     if addr.is_loopback() {
         return true;
     }
-    let a = addr.octets();
+    let client_u32 = u32::from(addr);
     for ifc in get_safe_lan_interfaces() {
         if let Ok(IpAddr::V4(ifc_ip)) = ifc.ip.parse::<IpAddr>() {
             if !ifc_ip.is_loopback() {
-                let b = ifc_ip.octets();
-                if a[0] == b[0] && a[1] == b[1] && a[2] == b[2] {
+                let prefix = ifc.prefix_len.clamp(8, 30);
+                let mask = !0u32 << (32 - prefix);
+                if (client_u32 & mask) == (u32::from(ifc_ip) & mask) {
                     return true;
                 }
             }

@@ -338,22 +338,69 @@ fn reset_drop_folder(
     Ok(s)
 }
 
+fn encode_ps_utf16_b64(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for u in script.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
 #[tauri::command]
-fn allow_firewall() -> Result<bool, String> {
-    let ps_cmd = "netsh advfirewall firewall delete rule name='WarpGate Phone Portal (TCP 8765)' 2>$null; \
-                  netsh advfirewall firewall delete rule name='WarpGate Secure Portal (TCP 8764)' 2>$null; \
-                  netsh advfirewall firewall add rule name='WarpGate Phone Portal (TCP 8765)' dir=in action=allow protocol=TCP localport=8765 remoteip=localsubnet profile=any; \
-                  netsh advfirewall firewall add rule name='WarpGate Secure Portal (TCP 8764)' dir=in action=allow protocol=TCP localport=8764 remoteip=localsubnet profile=any";
-    Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!("Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -Command \"{ps_cmd}\"'"),
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(true)
+async fn allow_firewall() -> Result<bool, String> {
+    tokio::task::spawn_blocking(|| {
+        let exe_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.to_str().map(|s| s.replace('\'', "''")))
+            .unwrap_or_default();
+
+        let scope = "localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12";
+        let mut script = String::new();
+        if !exe_path.is_empty() {
+            script.push_str(&format!(
+                "netsh advfirewall firewall delete rule name=all program='{exe_path}' 2>$null | Out-Null\n\
+                 netsh advfirewall firewall add rule name='WarpGate App (LAN)' dir=in action=allow program='{exe_path}' remoteip={scope} profile=any | Out-Null\n"
+            ));
+        }
+        script.push_str(&format!(
+            "netsh advfirewall firewall delete rule name='WarpGate Phone Portal (TCP 8765)' 2>$null | Out-Null\n\
+             netsh advfirewall firewall delete rule name='WarpGate Secure Portal (TCP 8764)' 2>$null | Out-Null\n\
+             netsh advfirewall firewall add rule name='WarpGate Phone Portal (TCP 8765)' dir=in action=allow protocol=TCP localport=8765 remoteip={scope} profile=any | Out-Null\n\
+             netsh advfirewall firewall add rule name='WarpGate Secure Portal (TCP 8764)' dir=in action=allow protocol=TCP localport=8764 remoteip={scope} profile=any | Out-Null\n\
+             exit 0\n"
+        ));
+
+        let encoded = encode_ps_utf16_b64(&script);
+        let launcher = format!(
+            "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','{encoded}'; exit $p.ExitCode"
+        );
+
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &launcher])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Could not launch firewall prompt: {e}"))?;
+
+        if status.success() {
+            Ok(true)
+        } else {
+            Err("Firewall permission was cancelled or denied".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub fn run() {
