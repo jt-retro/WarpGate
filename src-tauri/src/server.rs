@@ -19,7 +19,7 @@ use qrcode::QrCode;
 use serde_json::{json, Value};
 use sysinfo::System;
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter, SeekFrom};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tower_http::cors::{Any, CorsLayer};
@@ -31,6 +31,7 @@ use crate::state::{
 };
 use crate::tls_cert;
 use crate::win_controls;
+use crate::zip_pack;
 
 // Embedded frontend assets — zero loose static files needed in the final .exe!
 const INDEX_HTML: &str = include_str!("../../ui/index.html");
@@ -339,15 +340,16 @@ async fn api_file_upload(
     let final_name = state.unique_drop_name(&safe_filename(&decoded));
     let dest = state.drop_dir().join(&final_name);
 
-    let Ok(mut file) = File::create(&dest).await else {
+    let Ok(file) = File::create(&dest).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to create file").into_response();
     };
+    let mut writer = BufWriter::with_capacity(256 * 1024, file);
     let mut stream = body.into_data_stream();
     let mut total: u64 = 0;
     while let Some(chunk_res) = stream.next().await {
         match chunk_res {
             Ok(bytes) => {
-                if file.write_all(&bytes).await.is_err() {
+                if writer.write_all(&bytes).await.is_err() {
                     return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                 }
                 total += bytes.len() as u64;
@@ -355,7 +357,20 @@ async fn api_file_upload(
             Err(_) => return StatusCode::BAD_REQUEST.into_response(),
         }
     }
-    let _ = file.flush().await;
+    let _ = writer.flush().await;
+
+    let copy_clip = q.get("copy_clip").map(|v| v == "1").unwrap_or(false);
+    let copied_to_clipboard = if copy_clip && total > 0 && total <= 25 * 1024 * 1024 {
+        if let Ok(img_bytes) = tokio::fs::read(&dest).await {
+            tokio::task::spawn_blocking(move || win_controls::set_clipboard_image_bytes(&img_bytes))
+                .await
+                .unwrap_or(false)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
 
     let req_origin = q.get("origin").map(|s| s.as_str()).unwrap_or("");
     let origin = if req_origin == "pc" || req_origin == "phone" {
@@ -377,8 +392,15 @@ async fn api_file_upload(
         "uploaded": final_name,
         "origin": origin
     }));
-    Json(json!({"ok": true, "name": final_name, "size": total, "origin": origin, "files": files}))
-        .into_response()
+    Json(json!({
+        "ok": true,
+        "name": final_name,
+        "size": total,
+        "origin": origin,
+        "copied_to_clipboard": copied_to_clipboard,
+        "files": files
+    }))
+    .into_response()
 }
 
 async fn api_file_download(
@@ -523,6 +545,171 @@ async fn api_file_delete(
     let files = state.list_drop_files();
     state.broadcast_all(&json!({"type": "files_updated", "files": files}));
     Json(json!({"ok": true, "deleted": deleted, "files": files})).into_response()
+}
+
+async fn api_files_batch_delete(
+    State(state): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(e) = verify_http(&state, &client_ip_str(addr), &headers, &q, true, true) {
+        return e.into_response();
+    }
+    let names: Vec<String> = body
+        .get("names")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| safe_filename(s)))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let dir = state.drop_dir();
+    let mut deleted_count = 0usize;
+    let mut removed_names = Vec::new();
+    for safe in names {
+        let p = dir.join(&safe);
+        if p.is_file() && std::fs::remove_file(&p).is_ok() {
+            deleted_count += 1;
+            removed_names.push(safe);
+        }
+    }
+    if !removed_names.is_empty() {
+        let mut d = state.data.lock().unwrap();
+        for n in removed_names {
+            d.file_origins.remove(&n);
+        }
+    }
+    let files = state.list_drop_files();
+    state.broadcast_all(&json!({"type": "files_updated", "files": files}));
+    Json(json!({"ok": true, "deleted_count": deleted_count, "files": files})).into_response()
+}
+
+async fn api_files_prepare_zip(
+    State(state): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(e) = verify_http(&state, &client_ip_str(addr), &headers, &q, true, true) {
+        return e.into_response();
+    }
+    let dir = state.drop_dir();
+    let entries: Vec<(std::path::PathBuf, String)> = body
+        .get("names")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(safe_filename)
+                .filter_map(|safe| {
+                    let p = dir.join(&safe);
+                    if p.is_file() {
+                        Some((p, safe))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if entries.is_empty() {
+        return (StatusCode::BAD_REQUEST, "No valid files selected").into_response();
+    }
+
+    let count = entries.len();
+    let zip_id = gen_id();
+    let dl_name = format!("WarpGate_{count}_files.zip");
+    let tmp_path = std::env::temp_dir().join(format!("warpgate_sel_{zip_id}.zip"));
+    let tmp_for_pack = tmp_path.clone();
+    let pack_res = tokio::task::spawn_blocking(move || zip_pack::pack_files_to_zip(&entries, &tmp_for_pack)).await;
+    let Ok(Ok(total_len)) = pack_res else {
+        let _ = std::fs::remove_file(&tmp_path);
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Failed creating archive").into_response();
+    };
+
+    let now = now_unix();
+    {
+        let mut d = state.data.lock().unwrap();
+        // Clean up any unclaimed archives older than 10 minutes
+        d.pending_zips.retain(|_, (p, _, created)| {
+            if now - *created > 600.0 {
+                let _ = std::fs::remove_file(p);
+                false
+            } else {
+                true
+            }
+        });
+        d.pending_zips.insert(zip_id.clone(), (tmp_path, dl_name.clone(), now));
+    }
+
+    Json(json!({
+        "ok": true,
+        "id": zip_id,
+        "filename": dl_name,
+        "size": total_len
+    }))
+    .into_response()
+}
+
+async fn api_files_stream_zip(
+    State(state): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    AxumPath(zip_id): AxumPath<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(e) = verify_http(&state, &client_ip_str(addr), &headers, &q, true, true) {
+        return e.into_response();
+    }
+    let entry = state.data.lock().unwrap().pending_zips.remove(&zip_id);
+    let Some((tmp_path, dl_name, _)) = entry else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+
+    let Ok(file) = File::open(&tmp_path).await else {
+        let _ = std::fs::remove_file(&tmp_path);
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let total_len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+
+    // Clean up temporary archive once the stream finishes or drops
+    struct TempFileGuard(std::path::PathBuf);
+    impl Drop for TempFileGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let guard = TempFileGuard(tmp_path);
+
+    let stream = futures_util::stream::unfold((file, guard), |(mut f, g)| async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(buf)), (f, g)))
+            }
+            Err(e) => Some((Err(e), (f, g))),
+        }
+    });
+
+    let mut resp = Response::new(Body::from_stream(stream));
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    if let Ok(v) = HeaderValue::from_str(&total_len.to_string()) {
+        resp.headers_mut().insert(header::CONTENT_LENGTH, v);
+    }
+    let disp = format!("attachment; filename=\"{}\"", dl_name.replace('"', "_"));
+    if let Ok(v) = HeaderValue::from_str(&disp) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    resp
 }
 
 async fn api_file_reveal(
@@ -1833,6 +2020,9 @@ fn build_router(state: Shared) -> Router {
         .route("/api/ca.crt", get(api_ca_crt))
         .route("/api/files/upload", post(api_file_upload).layer(DefaultBodyLimit::disable()))
         .route("/api/files/download/:filename", get(api_file_download))
+        .route("/api/files/batch-delete", post(api_files_batch_delete))
+        .route("/api/files/prepare-zip", post(api_files_prepare_zip))
+        .route("/api/files/zip/:id", get(api_files_stream_zip))
         .route("/api/files/:filename", delete(api_file_delete))
         .route("/api/files/reveal", post(api_file_reveal))
         .route("/api/scan", post(api_scan).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))

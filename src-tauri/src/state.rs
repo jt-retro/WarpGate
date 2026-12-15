@@ -119,6 +119,7 @@ pub struct RuntimeData {
     pub server_running: bool,
     pub server_cancel: Option<CancellationToken>,
     pub drop_dir: PathBuf,
+    pub pending_zips: HashMap<String, (PathBuf, String, f64)>,
 }
 
 pub struct AppState {
@@ -406,6 +407,7 @@ impl AppState {
                 server_running: false,
                 server_cancel: None,
                 drop_dir,
+                pending_zips: HashMap::new(),
             }),
             desktop_tx,
             phone_tx,

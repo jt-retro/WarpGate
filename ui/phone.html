@@ -509,6 +509,67 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     }
     .toast.show { display: block; }
+    .clip-editor {
+      min-height: 58px;
+      max-height: 150px;
+      overflow-y: auto;
+      background: var(--bg-0);
+      border: 1px solid #26282c;
+      color: var(--text-0);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.4;
+      padding: 10px 11px;
+      border-radius: 10px;
+      outline: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .clip-editor:focus { border-color: var(--brand); }
+    .clip-editor:empty::before { content: attr(data-placeholder); color: var(--text-2); pointer-events: none; }
+    .paste-img-wrap {
+      display: none;
+      position: relative;
+      background: var(--bg-0);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      align-items: center;
+      gap: 10px;
+      padding: 8px;
+    }
+    .paste-img-wrap.show { display: flex; }
+    .paste-img-wrap img { width: 56px; height: 56px; object-fit: cover; border-radius: 7px; flex-shrink: 0; }
+    .feed-row { display: flex; align-items: center; gap: 7px; }
+    .feed-row .seg { flex: 1; }
+    .sel-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: rgba(88, 101, 242, 0.16);
+      border: 1px solid rgba(88, 101, 242, 0.45);
+      border-radius: 10px;
+      padding: 7px 10px;
+    }
+    .sel-bar.show { display: flex; }
+    .item.selecting { cursor: pointer; }
+    .item.selected { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+    .sel-chk {
+      display: none;
+      width: 20px; height: 20px;
+      border-radius: 6px;
+      border: 1.5px solid var(--text-2);
+      background: var(--bg-0);
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .item.selecting .sel-chk { display: inline-flex; }
+    .item.selected .sel-chk { background: var(--brand); border-color: var(--brand); }
   </style>
 </head>
 <body>
@@ -527,7 +588,8 @@
     <main class="main">
       <!-- ==================== TAB 1: SHARE ==================== -->
       <section class="page active" id="page-share">
-        <input type="file" id="fileInput" multiple style="display:none" />
+        <input type="file" id="mediaInput" accept="image/*,video/*" multiple style="display:none" />
+        <input type="file" id="fileInput" accept="application/*,text/*,.pdf,.zip,.rar,.7z,.tar,.gz,.apk,.exe,.msi,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json,.mp3,.wav,.m4a,.ogg,.flac,.mp4,.mkv,.mov,.webm,.avi,.png,.jpg,.jpeg,.webp,.gif,.heic" multiple style="display:none" />
         <input type="file" id="scanInput" accept="image/*" capture="environment" style="display:none" />
 
         <div class="share-actions">
@@ -545,6 +607,13 @@
           </button>
         </div>
 
+        <div class="card sheet" id="fileSheet">
+          <div class="grid-2">
+            <button class="btn btn-primary" id="btnPickMedia">Photos &amp; Videos</button>
+            <button class="btn" id="btnPickDocs">Browse Files</button>
+          </div>
+        </div>
+
         <div class="card sheet" id="scanSheet">
           <div class="card-head" style="margin-bottom:6px">
             <span>Scan filter</span>
@@ -558,7 +627,17 @@
         </div>
 
         <div class="card sheet" id="textSheet">
-          <textarea id="clipInput" rows="2" placeholder="Text or link..."></textarea>
+          <div id="clipInput" class="clip-editor" contenteditable="true" data-placeholder="Paste text, link, or copied image..."></div>
+          <div class="paste-img-wrap" id="pasteImgWrap">
+            <img id="pasteImgPreview" alt="Pasted image" />
+            <div style="flex:1;min-width:0">
+              <div style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="pasteImgName">Clipboard image</div>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-2);margin-top:4px">
+                <input type="checkbox" id="chkImgCopyPc" checked style="width:auto" /> Also copy to PC clipboard
+              </label>
+            </div>
+            <button class="btn btn-sm" id="btnClearPasteImg" style="padding:5px 9px">×</button>
+          </div>
           <div style="display:flex;gap:7px">
             <button class="btn btn-primary btn-sm" style="flex:1" id="btnSendClip">Copy to PC</button>
             <button class="btn btn-green btn-sm" id="btnOpenLinkPc">Open on PC</button>
@@ -574,10 +653,22 @@
           <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
         </div>
 
-        <div class="seg" id="feedSeg">
-          <button class="seg-btn active" data-feed="all">All</button>
-          <button class="seg-btn" data-feed="files">Files (<span id="cntFiles">0</span>)</button>
-          <button class="seg-btn" data-feed="text">Text (<span id="cntText">0</span>)</button>
+        <div class="feed-row">
+          <div class="seg" id="feedSeg">
+            <button class="seg-btn active" data-feed="all">All</button>
+            <button class="seg-btn" data-feed="files">Files (<span id="cntFiles">0</span>)</button>
+            <button class="seg-btn" data-feed="text">Text (<span id="cntText">0</span>)</button>
+          </div>
+          <button class="btn btn-sm" id="btnToggleSelect" style="height:34px;padding:0 11px">Select</button>
+        </div>
+
+        <div class="sel-bar" id="selBar">
+          <span style="font-size:12.5px;font-weight:700" id="selCount">0 selected</span>
+          <div style="display:flex;gap:5px">
+            <button class="btn btn-sm" id="btnSelAll" style="padding:5px 8px">All</button>
+            <button class="btn btn-primary btn-sm" id="btnSelSave" style="padding:5px 9px">Save</button>
+            <button class="btn btn-danger btn-sm" id="btnSelDel" style="padding:5px 9px">Delete</button>
+          </div>
         </div>
 
         <div class="feed" id="feed"></div>
@@ -876,6 +967,10 @@
       let monitors = [];
       let feedMode = "all";
       let scanMode = "scan";
+      let selectMode = false;
+      const selectedFiles = new Set();
+      let pastedImgFile = null;
+      let pastedImgUrl = null;
       let activeTab = "share";
       let activeCtrlView = "screen";
       let sensitivity = 1.8;
@@ -1036,13 +1131,32 @@
         sel.innerHTML = monitors.map(m => `<option value="${m.index}">${esc(m.label)}</option>`).join("");
       }
 
-      // ==================== TAB 1: SHARE + SCAN DOC + OPEN ON PC ====================
+      // ==================== TAB 1: SHARE + MULTI-SELECT + SCAN DOC + OPEN ON PC ====================
+      function updateSelectBar() {
+        const names = new Set(files.map(f => f.name));
+        for (const n of Array.from(selectedFiles)) {
+          if (!names.has(n)) selectedFiles.delete(n);
+        }
+        const btnSel = document.getElementById("btnToggleSelect");
+        btnSel.textContent = selectMode ? "Done" : "Select";
+        btnSel.classList.toggle("btn-primary", selectMode);
+        const bar = document.getElementById("selBar");
+        bar.classList.toggle("show", selectMode);
+        const n = selectedFiles.size;
+        document.getElementById("selCount").textContent = `${n} selected`;
+        document.getElementById("btnSelSave").textContent = n > 1 ? "Save (.zip)" : "Save";
+        document.getElementById("btnSelSave").disabled = n === 0;
+        document.getElementById("btnSelDel").disabled = n === 0;
+        document.getElementById("btnSelAll").textContent = (files.length && n === files.length) ? "None" : "All";
+      }
+
       function renderFeed() {
         document.getElementById("cntFiles").textContent = files.length;
         document.getElementById("cntText").textContent = clips.length;
+        updateSelectBar();
         const list = [];
         if (feedMode === "all" || feedMode === "files") files.forEach(f => list.push({ type: "file", ts: f.mtime, d: f }));
-        if (feedMode === "all" || feedMode === "text") clips.forEach(c => list.push({ type: "clip", ts: c.ts, d: c }));
+        if (!selectMode && (feedMode === "all" || feedMode === "text")) clips.forEach(c => list.push({ type: "clip", ts: c.ts, d: c }));
         list.sort((a, b) => b.ts - a.ts);
 
         const box = document.getElementById("feed");
@@ -1056,19 +1170,27 @@
             const f = entry.d;
             const dl = `/api/files/download/${encodeURIComponent(f.name)}?token=${encodeURIComponent(token)}`;
             const inline = `${dl}&inline=1`;
+            const isSel = selectedFiles.has(f.name);
             let top = "";
             if (f.kind === "image") top = `<div class="item-img" data-f-act="view" data-src="${esc(inline)}" data-dl="${esc(dl)}"><img src="${inline}" loading="lazy" alt="" /></div>`;
             else if (f.kind === "audio") top = `<div style="padding:11px 11px 0"><audio controls preload="metadata" src="${inline}" style="width:100%;height:36px"></audio></div>`;
             return `
-              <div class="item">
+              <div class="item ${selectMode ? "selecting" : ""} ${isSel ? "selected" : ""}" data-select-file="${esc(f.name)}">
                 ${top}
                 <div class="item-body">
-                  <div class="item-meta"><span>${f.origin === "phone" ? "Phone" : "PC"}</span><span>${fmtSize(f.size)} · ${esc(f.time)}</span></div>
+                  <div class="item-meta">
+                    <span style="display:inline-flex;align-items:center;gap:7px">
+                      <span class="sel-chk">${isSel ? "✓" : ""}</span>
+                      ${f.origin === "phone" ? "Phone" : "PC"}
+                    </span>
+                    <span>${fmtSize(f.size)} · ${esc(f.time)}</span>
+                  </div>
                   <div class="item-title">${esc(f.name)}</div>
+                  ${selectMode ? "" : `
                   <div class="item-foot">
                     <a class="btn btn-primary btn-sm" style="flex:1" href="${dl}" download>Save</a>
                     <button class="btn btn-danger btn-sm" data-f-act="del" data-file="${esc(f.name)}">Delete</button>
-                  </div>
+                  </div>`}
                 </div>
               </div>
             `;
@@ -1092,7 +1214,70 @@
         }).join("");
       }
 
+      document.getElementById("btnToggleSelect").onclick = () => {
+        selectMode = !selectMode;
+        if (!selectMode) selectedFiles.clear();
+        renderFeed();
+      };
+      document.getElementById("btnSelAll").onclick = () => {
+        if (selectedFiles.size === files.length) selectedFiles.clear();
+        else files.forEach(f => selectedFiles.add(f.name));
+        renderFeed();
+      };
+      document.getElementById("btnSelDel").onclick = async () => {
+        const names = Array.from(selectedFiles);
+        if (!names.length) return;
+        const r = await fetch(`/api/files/batch-delete?token=${encodeURIComponent(token)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names })
+        });
+        if (r.ok) {
+          const d = await r.json();
+          selectedFiles.clear();
+          selectMode = false;
+          if (d.files) files = d.files;
+          renderFeed();
+          toast(`Deleted ${d.deleted_count || names.length} files`);
+        }
+      };
+      document.getElementById("btnSelSave").onclick = async () => {
+        const names = Array.from(selectedFiles);
+        if (!names.length) return;
+        if (names.length === 1) {
+          const a = document.createElement("a");
+          a.href = `/api/files/download/${encodeURIComponent(names[0])}?token=${encodeURIComponent(token)}`;
+          a.download = names[0];
+          a.click();
+          return;
+        }
+        toast(`Packing ${names.length} files...`);
+        const r = await fetch(`/api/files/prepare-zip?token=${encodeURIComponent(token)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names })
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const a = document.createElement("a");
+          a.href = `/api/files/zip/${encodeURIComponent(d.id)}?token=${encodeURIComponent(token)}`;
+          a.download = d.filename || `WarpGate_${names.length}_files.zip`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          toast("Downloading ZIP");
+        } else {
+          toast("Save failed");
+        }
+      };
+
       document.getElementById("feed").addEventListener("click", async (e) => {
+        if (selectMode) {
+          const card = e.target.closest("[data-select-file]");
+          if (card) {
+            const fname = card.dataset.selectFile;
+            if (selectedFiles.has(fname)) selectedFiles.delete(fname);
+            else selectedFiles.add(fname);
+            renderFeed();
+          }
+          return;
+        }
         const fBtn = e.target.closest("[data-f-act]");
         if (fBtn) {
           if (fBtn.dataset.fAct === "view") {
@@ -1143,39 +1328,65 @@
         if (r.ok) toast("Opened on PC");
       }
 
-      // Files Upload
+      // Files Upload (clean 2-option picker: Photos & Videos OR Browse Files)
+      const mediaInput = document.getElementById("mediaInput");
       const fileInput = document.getElementById("fileInput");
-      document.getElementById("btnPickFiles").onclick = () => fileInput.click();
-      fileInput.onchange = async () => {
-        const list = Array.from(fileInput.files || []);
+
+      async function uploadPhoneFiles(fileList, extraQuery = "") {
+        const list = Array.from(fileList || []);
         if (!list.length) return;
         const card = document.getElementById("progCard");
         const fill = document.getElementById("progFill");
         const lbl = document.getElementById("progLbl");
         const pct = document.getElementById("progPct");
         card.classList.add("show");
+        let lastResp = null;
         for (let i = 0; i < list.length; i++) {
           const f = list[i];
           lbl.textContent = `${f.name} (${i + 1}/${list.length})`;
-          await new Promise((resolve) => {
+          lastResp = await new Promise((resolve) => {
             const xhr = new XMLHttpRequest();
-            xhr.open("POST", `/api/files/upload?filename=${encodeURIComponent(f.name)}&origin=phone&token=${encodeURIComponent(token)}`);
+            xhr.open("POST", `/api/files/upload?filename=${encodeURIComponent(f.name)}&origin=phone&token=${encodeURIComponent(token)}${extraQuery}`);
             xhr.upload.onprogress = (e) => {
               if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); fill.style.width = p + "%"; pct.textContent = p + "%"; }
             };
-            xhr.onload = () => resolve();
-            xhr.onerror = () => resolve();
+            xhr.onload = () => { try { resolve(JSON.parse(xhr.responseText)); } catch { resolve(null); } };
+            xhr.onerror = () => resolve(null);
             xhr.send(f);
           });
         }
         card.classList.remove("show");
         fill.style.width = "0%";
+        return lastResp;
+      }
+
+      document.getElementById("btnPickFiles").onclick = () => {
+        document.getElementById("scanSheet").classList.remove("open");
+        document.getElementById("textSheet").classList.remove("open");
+        document.getElementById("fileSheet").classList.toggle("open");
+      };
+      document.getElementById("btnPickMedia").onclick = () => {
+        document.getElementById("fileSheet").classList.remove("open");
+        mediaInput.click();
+      };
+      document.getElementById("btnPickDocs").onclick = () => {
+        document.getElementById("fileSheet").classList.remove("open");
+        fileInput.click();
+      };
+      mediaInput.onchange = async () => {
+        await uploadPhoneFiles(mediaInput.files);
+        mediaInput.value = "";
+        toast("Sent");
+      };
+      fileInput.onchange = async () => {
+        await uploadPhoneFiles(fileInput.files);
         fileInput.value = "";
         toast("Sent");
       };
 
       // Document Scanner
       document.getElementById("btnScanDoc").onclick = () => {
+        document.getElementById("fileSheet").classList.remove("open");
         document.getElementById("textSheet").classList.remove("open");
         document.getElementById("scanSheet").classList.toggle("open");
       };
@@ -1201,32 +1412,118 @@
         else toast("Scan failed");
       };
 
-      // Text / Link Sheet
+      // Text / Link / Copied Image Sheet
+      const clipEd = document.getElementById("clipInput");
+      function setPastedImage(blob) {
+        if (!blob) return;
+        if (pastedImgUrl) URL.revokeObjectURL(pastedImgUrl);
+        const ext = ((blob.type || "image/png").split("/")[1] || "png").replace("jpeg", "jpg");
+        const stamp = new Date().toISOString().replace(/[:.T-]/g, "").slice(0, 14);
+        const name = (blob.name && blob.name !== "image.png") ? blob.name : `Clip_${stamp}.${ext}`;
+        pastedImgFile = new File([blob], name, { type: blob.type || "image/png" });
+        pastedImgUrl = URL.createObjectURL(pastedImgFile);
+        document.getElementById("pasteImgPreview").src = pastedImgUrl;
+        document.getElementById("pasteImgName").textContent = `${name} (${fmtSize(pastedImgFile.size)})`;
+        document.getElementById("pasteImgWrap").classList.add("show");
+        document.getElementById("btnSendClip").textContent = "Send image";
+      }
+      function clearPastedImage() {
+        pastedImgFile = null;
+        if (pastedImgUrl) { URL.revokeObjectURL(pastedImgUrl); pastedImgUrl = null; }
+        document.getElementById("pasteImgWrap").classList.remove("show");
+        document.getElementById("btnSendClip").textContent = "Copy to PC";
+      }
+      document.getElementById("btnClearPasteImg").onclick = clearPastedImage;
+
+      clipEd.addEventListener("paste", (e) => {
+        const dt = e.clipboardData;
+        if (!dt) return;
+        const imgItem = Array.from(dt.items || []).find(it => it.type && it.type.startsWith("image/"));
+        if (imgItem) {
+          e.preventDefault();
+          const blob = imgItem.getAsFile();
+          if (blob) setPastedImage(blob);
+          return;
+        }
+        const imgFile = Array.from(dt.files || []).find(f => f.type && f.type.startsWith("image/"));
+        if (imgFile) {
+          e.preventDefault();
+          setPastedImage(imgFile);
+          return;
+        }
+        // Keep text paste plain (no messy HTML formatting)
+        const text = dt.getData("text/plain");
+        if (text) {
+          e.preventDefault();
+          document.execCommand("insertText", false, text);
+        }
+      });
+
+      // Catch keyboards (Samsung Keyboard / Gboard) that insert an <img> node directly into contenteditable
+      clipEd.addEventListener("input", async () => {
+        const imgEl = clipEd.querySelector("img");
+        if (imgEl && imgEl.src) {
+          const src = imgEl.src;
+          imgEl.remove();
+          try {
+            const res = await fetch(src);
+            const blob = await res.blob();
+            if (blob && blob.type.startsWith("image/")) setPastedImage(blob);
+          } catch {}
+        }
+      });
+
       document.getElementById("btnToggleText").onclick = () => {
+        document.getElementById("fileSheet").classList.remove("open");
         document.getElementById("scanSheet").classList.remove("open");
         const s = document.getElementById("textSheet");
         s.classList.toggle("open");
-        if (s.classList.contains("open")) document.getElementById("clipInput").focus();
+        if (s.classList.contains("open")) clipEd.focus();
       };
       document.getElementById("btnSendClip").onclick = async () => {
-        const ta = document.getElementById("clipInput");
-        const text = ta.value.trim();
+        if (pastedImgFile) {
+          const copyFlag = document.getElementById("chkImgCopyPc").checked ? "&copy_clip=1" : "";
+          const f = pastedImgFile;
+          clearPastedImage();
+          document.getElementById("textSheet").classList.remove("open");
+          const resp = await uploadPhoneFiles([f], copyFlag);
+          toast(resp && resp.copied_to_clipboard ? "Image sent & copied to PC" : "Image sent");
+          return;
+        }
+        const text = (clipEd.innerText || "").trim();
         if (!text) return;
         const r = await fetch(`/api/clips/send?token=${encodeURIComponent(token)}`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text })
         });
-        if (r.ok) { ta.value = ""; document.getElementById("textSheet").classList.remove("open"); toast("Copied to PC"); }
+        if (r.ok) { clipEd.innerText = ""; document.getElementById("textSheet").classList.remove("open"); toast("Copied to PC"); }
       };
       document.getElementById("btnOpenLinkPc").onclick = async () => {
-        const ta = document.getElementById("clipInput");
-        const text = ta.value.trim();
+        const text = (clipEd.innerText || "").trim();
         if (!text) return;
         await openUrlOnPc(text);
-        ta.value = "";
+        clipEd.innerText = "";
         document.getElementById("textSheet").classList.remove("open");
       };
       document.getElementById("btnPaste").onclick = async () => {
-        try { const t = await navigator.clipboard.readText(); if (t) document.getElementById("clipInput").value = t; } catch {}
+        try {
+          if (navigator.clipboard && navigator.clipboard.read) {
+            const items = await navigator.clipboard.read();
+            for (const item of items) {
+              const imgType = item.types.find(t => t.startsWith("image/"));
+              if (imgType) {
+                const blob = await item.getType(imgType);
+                setPastedImage(blob);
+                return;
+              }
+            }
+          }
+        } catch {}
+        try {
+          const t = await navigator.clipboard.readText();
+          if (t) clipEd.innerText = t;
+        } catch {
+          toast("Long-press the box to paste");
+        }
       };
 
       // ==================== TAB 2A: INTERACTIVE LIVE PC SCREEN ====================

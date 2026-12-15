@@ -12,7 +12,10 @@ use image::{imageops, DynamicImage, ImageFormat, RgbImage};
 use serde::Serialize;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{GlobalFree, BOOL, HANDLE, HGLOBAL, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, GlobalFree, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HGLOBAL, HWND,
+    LPARAM, RECT,
+};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
     EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject,
@@ -45,7 +48,10 @@ use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
     FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{SetCursorPos, MONITORINFOF_PRIMARY};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextW, SetCursorPos, SetForegroundWindow, ShowWindow,
+    MONITORINFOF_PRIMARY, SW_RESTORE, SW_SHOW,
+};
 
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
@@ -914,6 +920,58 @@ pub fn pick_folder_dialog_titled(title: &str, initial_dir: Option<&Path>) -> Opt
     .join()
     .ok()
     .flatten()
+}
+
+pub struct SingleInstanceGuard(HANDLE);
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn focus_existing_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+    let mut buf = [0u16; 128];
+    let len = GetWindowTextW(hwnd, &mut buf);
+    if len > 0 {
+        let title = String::from_utf16_lossy(&buf[..len as usize]);
+        if title == "WarpGate" || title.starts_with("WarpGate —") {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+            return BOOL(0);
+        }
+    }
+    BOOL(1)
+}
+
+/// Ensures only one WarpGate instance runs at a time; if already running,
+/// brings the existing window (even if hidden in System Tray) to the foreground.
+pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            attrs: *const std::ffi::c_void,
+            initial_owner: i32,
+            name: *const u16,
+        ) -> *mut std::ffi::c_void;
+    }
+    let name = to_wide_null("Local\\WarpGate_Desktop_SingleInstance_v1");
+    unsafe {
+        let raw = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if raw.is_null() {
+            return None;
+        }
+        let handle = HANDLE(raw);
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(handle);
+            let _ = EnumWindows(Some(focus_existing_cb), LPARAM(0));
+            return None;
+        }
+        Some(SingleInstanceGuard(handle))
+    }
 }
 
 #[allow(dead_code)]

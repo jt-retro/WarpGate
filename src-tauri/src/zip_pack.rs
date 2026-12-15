@@ -65,12 +65,25 @@ fn collect_files_recursive(
     Ok(())
 }
 
+/// Streams an explicit list of `(path, archive_entry_name)` into a Store-mode ZIP/ZIP64.
+pub fn pack_files_to_zip(files: &[(PathBuf, String)], dest_zip: &Path) -> Result<u64, String> {
+    let list: Vec<(PathBuf, String, u64)> = files
+        .iter()
+        .filter(|(p, _)| p.is_file())
+        .map(|(p, name)| {
+            let sz = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            (p.clone(), name.clone(), sz)
+        })
+        .collect();
+    pack_entries_to_zip(list, dest_zip, |_, _| {})
+}
+
 /// Streams a folder into a standard Store-mode ZIP (with automatic ZIP64 support for >4GB)
 /// using <512 KB RAM at full disk speed.
 pub fn pack_folder_to_zip<F>(
     folder: &Path,
     dest_zip: &Path,
-    mut on_progress: F,
+    on_progress: F,
 ) -> Result<u64, String>
 where
     F: FnMut(u64, u64),
@@ -78,8 +91,19 @@ where
     let mut files = Vec::new();
     collect_files_recursive(folder, folder, &mut files)
         .map_err(|e| format!("Failed reading folder: {e}"))?;
+    pack_entries_to_zip(files, dest_zip, on_progress)
+}
+
+fn pack_entries_to_zip<F>(
+    files: Vec<(PathBuf, String, u64)>,
+    dest_zip: &Path,
+    mut on_progress: F,
+) -> Result<u64, String>
+where
+    F: FnMut(u64, u64),
+{
     if files.is_empty() {
-        return Err("Folder is empty".to_string());
+        return Err("No files to pack".to_string());
     }
 
     let total_bytes: u64 = files.iter().map(|(_, _, sz)| *sz).sum();

@@ -540,6 +540,10 @@ async fn allow_firewall() -> Result<bool, String> {
 }
 
 pub fn run() {
+    let Some(_single_instance) = win_controls::acquire_single_instance() else {
+        return;
+    };
+
     let app_state = AppState::new();
     let setup_state = app_state.clone();
 
