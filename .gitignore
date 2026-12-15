@@ -12,6 +12,7 @@
 trusted_devices.json
 devices.json
 macros.json
+config.json
 WarpDrop/
 
 # OS / Editor

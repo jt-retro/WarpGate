@@ -118,17 +118,19 @@ pub struct RuntimeData {
     pub ca_cert_path: Option<PathBuf>,
     pub server_running: bool,
     pub server_cancel: Option<CancellationToken>,
+    pub drop_dir: PathBuf,
 }
 
 pub struct AppState {
     pub config_dir: PathBuf,
-    pub drop_dir: PathBuf,
+    pub default_drop_dir: PathBuf,
     pub hostname: String,
     pub data: Mutex<RuntimeData>,
     pub desktop_tx: broadcast::Sender<String>,
     pub phone_tx: broadcast::Sender<String>,
     pub cam_tx: broadcast::Sender<Vec<u8>>,
     pub kick_tx: broadcast::Sender<String>,
+    pub shell_sync_tx: broadcast::Sender<()>,
     pub audio_streamer: Arc<LoopbackAudioStreamer>,
 }
 
@@ -324,11 +326,24 @@ impl AppState {
         let config_dir = dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("WarpGate");
-        let drop_dir = dirs::download_dir()
+        let default_drop_dir = dirs::download_dir()
             .unwrap_or_else(|| config_dir.clone())
             .join("WarpDrop");
         let _ = fs::create_dir_all(&config_dir);
-        let _ = fs::create_dir_all(&drop_dir);
+
+        let saved_drop_dir = fs::read_to_string(config_dir.join("config.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| v.get("drop_dir").and_then(|x| x.as_str()).map(PathBuf::from))
+            .filter(|p| !p.as_os_str().is_empty());
+
+        let drop_dir = match saved_drop_dir {
+            Some(p) if fs::create_dir_all(&p).is_ok() => p,
+            _ => {
+                let _ = fs::create_dir_all(&default_drop_dir);
+                default_drop_dir.clone()
+            }
+        };
 
         let macros_path = config_dir.join("macros.json");
         let macros: Vec<MacroButton> = fs::read_to_string(&macros_path)
@@ -359,10 +374,11 @@ impl AppState {
         let (phone_tx, _) = broadcast::channel(64);
         let (cam_tx, _) = broadcast::channel(8);
         let (kick_tx, _) = broadcast::channel(16);
+        let (shell_sync_tx, _) = broadcast::channel(32);
 
         Arc::new(Self {
             config_dir,
-            drop_dir,
+            default_drop_dir,
             hostname,
             data: Mutex::new(RuntimeData {
                 pin: gen_pin(6),
@@ -389,13 +405,59 @@ impl AppState {
                 ca_cert_path: None,
                 server_running: false,
                 server_cancel: None,
+                drop_dir,
             }),
             desktop_tx,
             phone_tx,
             cam_tx,
             kick_tx,
+            shell_sync_tx,
             audio_streamer: Arc::new(LoopbackAudioStreamer::new()),
         })
+    }
+
+    pub fn notify_shell_sync(&self) {
+        let _ = self.shell_sync_tx.send(());
+    }
+
+    pub fn drop_dir(&self) -> PathBuf {
+        self.data.lock().unwrap().drop_dir.clone()
+    }
+
+    pub fn set_drop_dir(&self, new_dir: PathBuf) -> Result<PathBuf, String> {
+        if new_dir.as_os_str().is_empty() {
+            return Err("Folder path is empty".to_string());
+        }
+        fs::create_dir_all(&new_dir).map_err(|e| format!("Cannot access folder: {e}"))?;
+        if !new_dir.is_dir() {
+            return Err("Selected path is not a folder".to_string());
+        }
+        {
+            let mut d = self.data.lock().unwrap();
+            d.drop_dir = new_dir.clone();
+            d.file_origins.clear();
+        }
+        let cfg = serde_json::json!({ "drop_dir": new_dir.to_string_lossy() });
+        if let Ok(j) = serde_json::to_string_pretty(&cfg) {
+            let _ = fs::write(self.config_dir.join("config.json"), j);
+        }
+        let files = self.list_drop_files();
+        let dir_str = new_dir.to_string_lossy().to_string();
+        self.broadcast_all(&serde_json::json!({
+            "type": "files_updated",
+            "files": files,
+            "drop_dir": dir_str
+        }));
+        self.broadcast_desktop(&serde_json::json!({
+            "type": "drop_dir_updated",
+            "drop_dir": dir_str
+        }));
+        self.notify_shell_sync();
+        Ok(new_dir)
+    }
+
+    pub fn reset_drop_dir(&self) -> Result<PathBuf, String> {
+        self.set_drop_dir(self.default_drop_dir.clone())
     }
 
     pub fn save_macros(&self, macros: &[MacroButton]) {
@@ -424,7 +486,8 @@ impl AppState {
         let ext = p.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
         let mut candidate = raw_safe.to_string();
         let mut counter = 1u32;
-        while self.drop_dir.join(&candidate).exists() {
+        let dir = self.drop_dir();
+        while dir.join(&candidate).exists() {
             candidate = format!("{stem} ({counter}){ext}");
             counter += 1;
         }
@@ -432,9 +495,12 @@ impl AppState {
     }
 
     pub fn list_drop_files(&self) -> Vec<DropFileItem> {
-        let origins = self.data.lock().map(|d| d.file_origins.clone()).unwrap_or_default();
+        let (dir, origins) = {
+            let d = self.data.lock().unwrap();
+            (d.drop_dir.clone(), d.file_origins.clone())
+        };
         let mut items = Vec::new();
-        if let Ok(rd) = fs::read_dir(&self.drop_dir) {
+        if let Ok(rd) = fs::read_dir(&dir) {
             for entry in rd.flatten() {
                 let Ok(meta) = entry.metadata() else { continue };
                 if !meta.is_file() {
@@ -594,7 +660,7 @@ impl AppState {
             "server_running": d.server_running,
             "interfaces": ifaces,
             "monitors": mons,
-            "drop_dir": self.drop_dir.to_string_lossy(),
+            "drop_dir": d.drop_dir.to_string_lossy(),
             "auto_sync_pc_clip": d.auto_sync_pc_clip,
             "auto_copy_from_phone": d.auto_copy_from_phone,
             "phones": Self::connected_phones_locked(&d),

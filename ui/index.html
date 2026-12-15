@@ -319,6 +319,34 @@
     .tab-group { display: flex; align-items: center; gap: 4px; }
     .tab-pill { border: none; background: transparent; color: var(--text-1); font-family: var(--font); font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 7px; cursor: pointer; }
     .tab-pill:hover, .tab-pill.active { background: var(--bg-3); color: var(--text-0); }
+    .drop-dir-bar {
+      height: 36px;
+      padding: 0 18px;
+      background: var(--bg-1);
+      border-bottom: 1px solid #26282c;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .drop-dir-path {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .drop-dir-val {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-1);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     .upload-progress { display: none; padding: 10px 18px; background: var(--bg-1); border-bottom: 1px solid #26282c; flex-direction: column; gap: 6px; flex-shrink: 0; }
     .upload-progress.show { display: flex; }
@@ -526,6 +554,17 @@
               <input class="input" id="searchFiles" style="width:190px" placeholder="Search" />
             </div>
 
+            <div class="drop-dir-bar">
+              <div class="drop-dir-path">
+                <span>WarpDrop:</span>
+                <span class="drop-dir-val" id="dropDirText" title="">—</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0">
+                <button class="btn btn-sm" id="btnChangeFolder">Change folder</button>
+                <button class="btn btn-sm" id="btnResetFolder" title="Reset to Downloads\\WarpDrop">Reset</button>
+              </div>
+            </div>
+
             <div class="upload-progress" id="uploadProg">
               <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-1)">
                 <span id="upName">Uploading...</span>
@@ -681,8 +720,11 @@
             renderAll();
           } else if (msg.type === "files_updated") {
             state.files = msg.files || [];
+            if (msg.drop_dir) renderDropDir(msg.drop_dir);
             renderFiles();
             if (msg.uploaded && msg.origin === "phone") toast("Received " + msg.uploaded);
+          } else if (msg.type === "drop_dir_updated") {
+            if (msg.drop_dir) renderDropDir(msg.drop_dir);
           } else if (msg.type === "clip_added") {
             state.clips = [msg.clip, ...(state.clips || []).filter(c => c.id !== msg.clip.id)].slice(0, 60);
             renderClips();
@@ -712,11 +754,24 @@
         ws.onclose = () => { ws = null; if (serverOn) { clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, 1500); } };
       }
 
+      function renderDropDir(dir) {
+        if (!dir) return;
+        state.drop_dir = dir;
+        const el = document.getElementById("dropDirText");
+        if (el) {
+          el.textContent = dir;
+          el.title = dir;
+        }
+        const btnOpen = document.getElementById("btnOpenFolder");
+        if (btnOpen) btnOpen.title = dir;
+      }
+
       function renderAll() {
         document.getElementById("hostPill").textContent = state.hostname || "PC";
         document.getElementById("pinCode").textContent = state.pin || "------";
         document.getElementById("chkPcSync").checked = !!state.auto_sync_pc_clip;
         document.getElementById("chkPhoneCopy").checked = !!state.auto_copy_from_phone;
+        if (state.drop_dir) renderDropDir(state.drop_dir);
 
         const sel = document.getElementById("ifaceSelect");
         const prev = sel.value;
@@ -1251,7 +1306,61 @@
           } catch { toast("Failed to open firewall prompt"); }
         };
         document.getElementById("btnOpenFolder").onclick = () => window.__TAURI__.core.invoke("open_drop_folder");
+        window.__TAURI__.core.invoke("get_drop_dir").then((d) => renderDropDir(d)).catch(() => {});
       }
+
+      document.getElementById("btnChangeFolder").onclick = async () => {
+        if (IS_TAURI) {
+          try {
+            const chosen = await window.__TAURI__.core.invoke("pick_drop_folder");
+            if (chosen) {
+              renderDropDir(chosen);
+              toast("WarpDrop folder updated");
+            }
+          } catch (e) {
+            toast("Folder error: " + e);
+          }
+        } else {
+          const cur = state.drop_dir || "";
+          const next = prompt("Enter full folder path for WarpDrop:", cur);
+          if (!next || !next.trim()) return;
+          const r = await fetch(API + "/api/settings/drop-dir", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: next.trim() })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j.drop_dir) {
+            renderDropDir(j.drop_dir);
+            toast("WarpDrop folder updated");
+          } else {
+            toast(j.error || "Invalid folder path");
+          }
+        }
+      };
+
+      document.getElementById("btnResetFolder").onclick = async () => {
+        if (IS_TAURI) {
+          try {
+            const d = await window.__TAURI__.core.invoke("reset_drop_folder");
+            renderDropDir(d);
+            toast("WarpDrop folder reset to default");
+          } catch (e) {
+            toast("Reset failed: " + e);
+          }
+        } else {
+          const r = await fetch(API + "/api/settings/drop-dir", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reset: true })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j.drop_dir) {
+            renderDropDir(j.drop_dir);
+            toast("WarpDrop folder reset to default");
+          }
+        }
+      };
 
       function applyServerUI(on) {
         serverOn = !!on;
@@ -1290,6 +1399,9 @@
 
       if (IS_TAURI && window.__TAURI__.event) {
         window.__TAURI__.event.listen("server-status", (ev) => applyServerUI(Boolean(ev.payload)));
+        window.__TAURI__.event.listen("drop-dir-updated", (ev) => {
+          if (typeof ev.payload === "string") renderDropDir(ev.payload);
+        });
         window.__TAURI__.core.invoke("get_server_status").then((running) => {
           applyServerUI(running);
         }).catch(() => connect());

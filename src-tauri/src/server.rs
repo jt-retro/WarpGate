@@ -235,6 +235,27 @@ async fn api_settings(
     Json(json!({"ok": true})).into_response()
 }
 
+async fn api_settings_drop_dir(
+    State(state): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(e) = require_local(&client_ip_str(addr)) {
+        return e.into_response();
+    }
+    let res = if body.get("reset").and_then(|v| v.as_bool()).unwrap_or(false) {
+        state.reset_drop_dir()
+    } else if let Some(p) = body.get("path").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        state.set_drop_dir(std::path::PathBuf::from(p))
+    } else {
+        Err("Missing folder path".to_string())
+    };
+    match res {
+        Ok(dir) => Json(json!({"ok": true, "drop_dir": dir.to_string_lossy()})).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": e}))).into_response(),
+    }
+}
+
 async fn api_qr_svg(
     State(state): State<Shared>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -316,7 +337,7 @@ async fn api_file_upload(
         .unwrap_or_else(|| "file.bin".to_string());
     let decoded = urlencoding::decode(&raw_name).map(|s| s.into_owned()).unwrap_or(raw_name);
     let final_name = state.unique_drop_name(&safe_filename(&decoded));
-    let dest = state.drop_dir.join(&final_name);
+    let dest = state.drop_dir().join(&final_name);
 
     let Ok(mut file) = File::create(&dest).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to create file").into_response();
@@ -372,7 +393,7 @@ async fn api_file_download(
     }
     let decoded = urlencoding::decode(&filename).map(|s| s.into_owned()).unwrap_or(filename);
     let safe = safe_filename(&decoded);
-    let path = state.drop_dir.join(&safe);
+    let path = state.drop_dir().join(&safe);
     if !path.is_file() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -409,7 +430,7 @@ async fn api_file_delete(
     }
     let decoded = urlencoding::decode(&filename).map(|s| s.into_owned()).unwrap_or(filename);
     let safe = safe_filename(&decoded);
-    let path = state.drop_dir.join(&safe);
+    let path = state.drop_dir().join(&safe);
     let deleted = if path.is_file() {
         std::fs::remove_file(&path).is_ok()
     } else {
@@ -436,9 +457,9 @@ async fn api_file_reveal(
     }
     let fname = body.get("filename").and_then(|v| v.as_str()).unwrap_or("");
     let target = if fname.is_empty() {
-        state.drop_dir.clone()
+        state.drop_dir()
     } else {
-        state.drop_dir.join(safe_filename(fname))
+        state.drop_dir().join(safe_filename(fname))
     };
     let ok = win_controls::reveal_in_explorer(&target);
     Json(json!({"ok": ok})).into_response()
@@ -468,7 +489,7 @@ async fn api_scan(
 
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
     let final_name = state.unique_drop_name(&format!("Scan_{stamp}.jpg"));
-    if tokio::fs::write(state.drop_dir.join(&final_name), &enhanced).await.is_err() {
+    if tokio::fs::write(state.drop_dir().join(&final_name), &enhanced).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     {
@@ -509,7 +530,7 @@ async fn api_cam_snapshot(
     if save_file {
         let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
         name = state.unique_drop_name(&format!("PhoneCam_{stamp}.jpg"));
-        let _ = tokio::fs::write(state.drop_dir.join(&name), &frame).await;
+        let _ = tokio::fs::write(state.drop_dir().join(&name), &frame).await;
         {
             let mut d = state.data.lock().unwrap();
             d.file_origins.insert(name.clone(), "phone".to_string());
@@ -742,7 +763,7 @@ async fn api_macros_run(
     if m.kind == "action" && m.value == "screenshot_save" {
         if let Ok(Ok((jpg, _))) = tokio::task::spawn_blocking(|| win_controls::capture_monitor_jpeg(0, 1920, 88)).await {
             let fname = state.unique_drop_name(&format!("Screen_{}.jpg", chrono::Local::now().format("%Y%m%d_%H%M%S")));
-            let _ = tokio::fs::write(state.drop_dir.join(&fname), &jpg).await;
+            let _ = tokio::fs::write(state.drop_dir().join(&fname), &jpg).await;
             {
                 let mut d = state.data.lock().unwrap();
                 d.file_origins.insert(fname.clone(), "pc".to_string());
@@ -922,6 +943,7 @@ async fn api_device_rename(
         state.broadcast_desktop(&json!({"type": "cam_status", "live": true, "owner_name": oname, "owner_ip": oip}));
     }
     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+    state.notify_shell_sync();
     Json(json!({"ok": true, "ip": target_ip, "name": name})).into_response()
 }
 
@@ -997,6 +1019,7 @@ async fn api_device_revoke(
     };
     let _ = state.kick_tx.send(ip.clone());
     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+    state.notify_shell_sync();
     Json(json!({"ok": true, "ip": ip})).into_response()
 }
 
@@ -1232,6 +1255,7 @@ async fn handle_ws_phone(
         );
         state.broadcast_desktop(&json!({"type": "phones_updated", "phones": AppState::connected_phones_locked(&d)}));
     }
+    state.notify_shell_sync();
 
     let mixer = tokio::task::spawn_blocking(audio_mixer::get_mixer_sessions)
         .await
@@ -1355,6 +1379,7 @@ async fn handle_ws_phone(
                                         AppState::connected_phones_locked(&d)
                                     };
                                     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+                                    state.notify_shell_sync();
                                 }
                                 _ => {}
                             }
@@ -1376,6 +1401,7 @@ async fn handle_ws_phone(
         AppState::connected_phones_locked(&d)
     };
     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+    state.notify_shell_sync();
 }
 
 async fn ws_screen_handler(
@@ -1622,6 +1648,7 @@ async fn handle_ws_cam_in(
     };
     state.broadcast_desktop(&json!({"type": "cam_status", "live": true, "owner_name": owner_name, "owner_ip": ip}));
     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+    state.notify_shell_sync();
 
     let mut kick_rx = state.kick_tx.subscribe();
     loop {
@@ -1655,6 +1682,7 @@ async fn handle_ws_cam_in(
     };
     state.broadcast_desktop(&json!({"type": "cam_status", "live": false, "owner_name": "", "owner_ip": ""}));
     state.broadcast_desktop(&json!({"type": "phones_updated", "phones": phones}));
+    state.notify_shell_sync();
 }
 
 async fn ws_cam_out_handler(
@@ -1720,6 +1748,7 @@ fn build_router(state: Shared) -> Router {
         .route("/api/info", get(api_info))
         .route("/api/rotate-pin", post(api_rotate_pin))
         .route("/api/settings", post(api_settings))
+        .route("/api/settings/drop-dir", post(api_settings_drop_dir))
         .route("/api/qr.svg", get(api_qr_svg))
         .route("/api/ca.crt", get(api_ca_crt))
         .route("/api/files/upload", post(api_file_upload).layer(DefaultBodyLimit::disable()))
@@ -1931,17 +1960,21 @@ pub async fn start_servers(state: Shared) -> Result<(), String> {
     }
 
     state.broadcast_desktop(&json!({"type": "state", "data": state.summary_json()}));
+    state.notify_shell_sync();
     Ok(())
 }
 
 pub fn stop_servers(state: &Shared) {
-    let mut d = state.data.lock().unwrap();
-    if let Some(cancel) = d.server_cancel.take() {
-        cancel.cancel();
+    {
+        let mut d = state.data.lock().unwrap();
+        if let Some(cancel) = d.server_cancel.take() {
+            cancel.cancel();
+        }
+        d.server_running = false;
+        d.phone_conns.clear();
+        d.cam_live = false;
+        d.cam_owner_ip.clear();
+        d.cam_owner_name.clear();
     }
-    d.server_running = false;
-    d.phone_conns.clear();
-    d.cam_live = false;
-    d.cam_owner_ip.clear();
-    d.cam_owner_name.clear();
+    state.notify_shell_sync();
 }

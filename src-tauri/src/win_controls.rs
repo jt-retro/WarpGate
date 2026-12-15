@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::net::{IpAddr, Ipv4Addr};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -24,6 +24,10 @@ use windows::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     SetClipboardData,
@@ -36,6 +40,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
     MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
+};
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
+    FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetCursorPos, MONITORINFOF_PRIMARY};
 
@@ -836,6 +844,51 @@ unsafe fn pwstr_to_string(pw: PWSTR) -> String {
         }
     }
     String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len))
+}
+
+pub fn pick_folder_dialog(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    let init_owned = initial_dir.map(|p| p.to_path_buf());
+    thread::spawn(move || unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let need_uninit = hr.is_ok();
+        let chosen = (|| -> Option<PathBuf> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let opts = dialog.GetOptions().unwrap_or_default();
+            let _ = dialog.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+            let title_w = to_wide_null("Select WarpDrop Folder");
+            let _ = dialog.SetTitle(PCWSTR(title_w.as_ptr()));
+            if let Some(ref init_path) = init_owned {
+                if init_path.is_dir() {
+                    let path_w = to_wide_null(&init_path.to_string_lossy());
+                    if let Ok(folder_item) =
+                        SHCreateItemFromParsingName::<PCWSTR, _, IShellItem>(PCWSTR(path_w.as_ptr()), None)
+                    {
+                        let _ = dialog.SetFolder(&folder_item);
+                    }
+                }
+            }
+            if dialog.Show(HWND(std::ptr::null_mut())).is_err() {
+                return None;
+            }
+            let result = dialog.GetResult().ok()?;
+            let pw = result.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let s = pwstr_to_string(pw);
+            CoTaskMemFree(Some(pw.0 as *const _));
+            if s.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(s))
+            }
+        })();
+        if need_uninit {
+            CoUninitialize();
+        }
+        chosen
+    })
+    .join()
+    .ok()
+    .flatten()
 }
 
 #[allow(dead_code)]
