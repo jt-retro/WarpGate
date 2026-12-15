@@ -570,6 +570,20 @@
     }
     .item.selecting .sel-chk { display: inline-flex; }
     .item.selected .sel-chk { background: var(--brand); border-color: var(--brand); }
+    .feed.grid-view {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      align-content: start;
+    }
+    .feed.grid-view .item { display: flex; flex-direction: column; }
+    .feed.grid-view .item-img { height: 112px; }
+    .feed.grid-view .item-img img { height: 100%; max-height: 112px; }
+    .feed.grid-view .item-body { padding: 8px; gap: 5px; }
+    .feed.grid-view .item-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed.grid-view .item-meta { font-size: 10.5px; }
+    .feed.grid-view .item-foot .btn-sm { padding: 5px 7px; font-size: 11.5px; }
+    .feed.grid-view .item-clip { grid-column: 1 / -1; }
   </style>
 </head>
 <body>
@@ -659,6 +673,9 @@
             <button class="seg-btn" data-feed="files">Files (<span id="cntFiles">0</span>)</button>
             <button class="seg-btn" data-feed="text">Text (<span id="cntText">0</span>)</button>
           </div>
+          <button class="btn btn-sm" id="btnPhoneView" title="Switch Feed / Grid" style="height:34px;width:34px;padding:0">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          </button>
           <button class="btn btn-sm" id="btnToggleSelect" style="height:34px;padding:0 11px">Select</button>
         </div>
 
@@ -967,6 +984,7 @@
       let monitors = [];
       let feedMode = "all";
       let scanMode = "scan";
+      let phoneGridView = localStorage.getItem("warpgate_phone_view") === "grid";
       let selectMode = false;
       const selectedFiles = new Set();
       let pastedImgFile = null;
@@ -1198,7 +1216,7 @@
             const c = entry.d;
             const body = c.is_url ? `<a href="${esc(c.text)}" target="_blank" rel="noopener">${esc(c.text)}</a>` : esc(c.text);
             return `
-              <div class="item">
+              <div class="item item-clip">
                 <div class="item-body">
                   <div class="item-meta"><span>${esc(c.device)}</span><span>${esc(c.time)}</span></div>
                   <div class="item-text">${body}</div>
@@ -1213,6 +1231,14 @@
           }
         }).join("");
       }
+
+      function applyPhoneView() {
+        document.getElementById("feed").classList.toggle("grid-view", phoneGridView);
+        document.getElementById("btnPhoneView").classList.toggle("btn-primary", phoneGridView);
+        localStorage.setItem("warpgate_phone_view", phoneGridView ? "grid" : "list");
+      }
+      document.getElementById("btnPhoneView").onclick = () => { phoneGridView = !phoneGridView; applyPhoneView(); };
+      applyPhoneView();
 
       document.getElementById("btnToggleSelect").onclick = () => {
         selectMode = !selectMode;
