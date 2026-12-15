@@ -19,7 +19,7 @@ use qrcode::QrCode;
 use serde_json::{json, Value};
 use sysinfo::System;
 use tokio::fs::File;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tower_http::cors::{Any, CorsLayer};
@@ -400,22 +400,102 @@ async fn api_file_download(
     let mime = mime_guess::from_path(&path).first_or_octet_stream().to_string();
     let inline = q.get("inline").map(|s| s == "1").unwrap_or(false);
 
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => {
-            let mut resp = Response::new(Body::from(bytes));
-            if let Ok(v) = HeaderValue::from_str(&mime) {
-                resp.headers_mut().insert(header::CONTENT_TYPE, v);
-            }
-            if !inline {
-                let disp = format!("attachment; filename=\"{}\"", safe.replace('"', "_"));
-                if let Ok(v) = HeaderValue::from_str(&disp) {
-                    resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    let Ok(mut file) = File::open(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(meta) = file.metadata().await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let total_len = meta.len();
+
+    // Parse optional HTTP Range header (bytes=start-end) for instant video scrubbing & resumable large downloads
+    let mut start: u64 = 0;
+    let mut end: u64 = total_len.saturating_sub(1);
+    let mut is_partial = false;
+
+    if total_len > 0 {
+        if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+            if let Some(spec) = range_val.strip_prefix("bytes=") {
+                if let Some((s_str, e_str)) = spec.split_once('-') {
+                    if s_str.is_empty() {
+                        if let Ok(suffix) = e_str.trim().parse::<u64>() {
+                            if suffix > 0 {
+                                start = total_len.saturating_sub(suffix);
+                                end = total_len - 1;
+                                is_partial = true;
+                            }
+                        }
+                    } else if let Ok(s) = s_str.trim().parse::<u64>() {
+                        if s >= total_len {
+                            let mut r = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+                            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
+                                r.headers_mut().insert(header::CONTENT_RANGE, v);
+                            }
+                            return r;
+                        }
+                        start = s;
+                        if let Ok(e) = e_str.trim().parse::<u64>() {
+                            end = e.min(total_len - 1);
+                        }
+                        if end >= start {
+                            is_partial = true;
+                        }
+                    }
                 }
             }
-            resp
         }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+
+    if start > 0 && file.seek(SeekFrom::Start(start)).await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+
+    let content_len = if total_len == 0 { 0 } else { end - start + 1 };
+    let stream = futures_util::stream::unfold(
+        (file, content_len),
+        |(mut f, rem)| async move {
+            if rem == 0 {
+                return None;
+            }
+            let to_read = (rem as usize).min(64 * 1024);
+            let mut buf = vec![0u8; to_read];
+            match f.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(buf)), (f, rem - n as u64)))
+                }
+                Err(e) => Some((Err(e), (f, 0))),
+            }
+        },
+    );
+
+    let mut resp = Response::new(Body::from_stream(stream));
+    *resp.status_mut() = if is_partial {
+        StatusCode::PARTIAL_CONTENT
+    } else {
+        StatusCode::OK
+    };
+    if let Ok(v) = HeaderValue::from_str(&mime) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&content_len.to_string()) {
+        resp.headers_mut().insert(header::CONTENT_LENGTH, v);
+    }
+    resp.headers_mut()
+        .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if is_partial {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_len}")) {
+            resp.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+    }
+    if !inline {
+        let disp = format!("attachment; filename=\"{}\"", safe.replace('"', "_"));
+        if let Ok(v) = HeaderValue::from_str(&disp) {
+            resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+        }
+    }
+    resp
 }
 
 async fn api_file_delete(

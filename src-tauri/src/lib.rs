@@ -4,18 +4,22 @@ mod server;
 mod state;
 mod tls_cert;
 mod win_controls;
+mod zip_pack;
 
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
+use serde_json::json;
 use tauri::image::Image as TauriImage;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WindowEvent};
 
-use state::{AppState, PhoneInfo};
+use state::{safe_filename, AppState, PhoneInfo};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const BASE_ICON_32_PNG: &[u8] = include_bytes!("../icons/32x32.png");
@@ -358,6 +362,138 @@ fn encode_ps_utf16_b64(script: &str) -> String {
     out
 }
 
+fn ingest_native_paths(app: AppHandle, state: Arc<AppState>, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let app_c = app.clone();
+        let state_c = state.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            let drop_dir = state_c.drop_dir();
+            let drop_canon = std::fs::canonicalize(&drop_dir).unwrap_or_else(|_| drop_dir.clone());
+            let mut added: Vec<String> = Vec::new();
+            let mut errors: Vec<String> = Vec::new();
+            let total_items = paths.len();
+
+            for (idx, path) in paths.into_iter().enumerate() {
+                if path.is_dir() {
+                    let folder_name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Folder");
+                    let raw_zip = format!("{}.zip", safe_filename(folder_name));
+                    let final_name = state_c.unique_drop_name(&raw_zip);
+                    let dest = drop_dir.join(&final_name);
+
+                    let label = format!("Packing {final_name} ({}/{total_items})", idx + 1);
+                    let _ = app_c.emit("native-drop-progress", json!({"label": label, "pct": 0}));
+                    let mut last_emit = Instant::now();
+                    let pack_res = zip_pack::pack_folder_to_zip(&path, &dest, |done, tot| {
+                        if last_emit.elapsed() >= Duration::from_millis(80) || done >= tot {
+                            let pct = ((done as f64 / tot.max(1) as f64) * 100.0).round() as u32;
+                            let _ = app_c.emit("native-drop-progress", json!({"label": label, "pct": pct.min(100)}));
+                            last_emit = Instant::now();
+                        }
+                    });
+                    match pack_res {
+                        Ok(_) => {
+                            {
+                                let mut d = state_c.data.lock().unwrap();
+                                d.file_origins.insert(final_name.clone(), "pc".to_string());
+                            }
+                            let files = state_c.list_drop_files();
+                            state_c.broadcast_all(&json!({
+                                "type": "files_updated",
+                                "files": files,
+                                "uploaded": final_name,
+                                "origin": "pc"
+                            }));
+                            added.push(final_name);
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&dest);
+                            errors.push(format!("{folder_name}: {e}"));
+                        }
+                    }
+                } else if path.is_file() {
+                    // Skip if file is already directly inside WarpDrop folder
+                    if let Some(parent) = path.parent() {
+                        if let Ok(p_canon) = std::fs::canonicalize(parent) {
+                            if p_canon == drop_canon {
+                                if let Some(n) = path.file_name().and_then(|s| s.to_str()) {
+                                    added.push(n.to_string());
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    let orig_name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("file.bin");
+                    let final_name = state_c.unique_drop_name(&safe_filename(orig_name));
+                    let dest = drop_dir.join(&final_name);
+
+                    let label = format!("Adding {final_name} ({}/{total_items})", idx + 1);
+                    let _ = app_c.emit("native-drop-progress", json!({"label": label, "pct": 0}));
+                    let mut last_emit = Instant::now();
+                    let copy_res = zip_pack::copy_file_with_progress(&path, &dest, |done, tot| {
+                        if last_emit.elapsed() >= Duration::from_millis(80) || done >= tot {
+                            let pct = ((done as f64 / tot.max(1) as f64) * 100.0).round() as u32;
+                            let _ = app_c.emit("native-drop-progress", json!({"label": label, "pct": pct.min(100)}));
+                            last_emit = Instant::now();
+                        }
+                    });
+                    match copy_res {
+                        Ok(_) => {
+                            {
+                                let mut d = state_c.data.lock().unwrap();
+                                d.file_origins.insert(final_name.clone(), "pc".to_string());
+                            }
+                            let files = state_c.list_drop_files();
+                            state_c.broadcast_all(&json!({
+                                "type": "files_updated",
+                                "files": files,
+                                "uploaded": final_name,
+                                "origin": "pc"
+                            }));
+                            added.push(final_name);
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&dest);
+                            errors.push(format!("{orig_name}: {e}"));
+                        }
+                    }
+                }
+            }
+            (added, errors)
+        })
+        .await;
+
+        if let Ok((added, errors)) = res {
+            let _ = app.emit("native-drop-done", json!({"added": added, "errors": errors}));
+        } else {
+            let _ = app.emit("native-drop-done", json!({"added": [], "errors": ["Transfer failed"]}));
+        }
+    });
+}
+
+#[tauri::command]
+async fn send_folder(app: tauri::AppHandle, state: State<'_, TauriState>) -> Result<bool, String> {
+    let chosen = tokio::task::spawn_blocking(|| {
+        win_controls::pick_folder_dialog_titled("Select Folder to Send (Auto-Zipped)", None)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(folder) = chosen {
+        ingest_native_paths(app, state.app_state.clone(), vec![folder]);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 #[tauri::command]
 async fn allow_firewall() -> Result<bool, String> {
     tokio::task::spawn_blocking(|| {
@@ -418,6 +554,7 @@ pub fn run() {
             get_drop_dir,
             pick_drop_folder,
             reset_drop_folder,
+            send_folder,
             allow_firewall
         ])
         .setup(move |app| {
@@ -524,12 +661,29 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Minimize cleanly to System Tray on close so phone stays linked without taskbar clutter
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            WindowEvent::CloseRequested { api, .. } => {
                 let _ = window.hide();
                 api.prevent_close();
             }
+            // Native OS drag-and-drop for both files and folders (auto-zipped at full disk speed)
+            WindowEvent::DragDrop(ev) => match ev {
+                DragDropEvent::Enter { .. } => {
+                    let _ = window.emit("native-drag-hover", true);
+                }
+                DragDropEvent::Leave => {
+                    let _ = window.emit("native-drag-hover", false);
+                }
+                DragDropEvent::Drop { paths, .. } => {
+                    let _ = window.emit("native-drag-hover", false);
+                    let app = window.app_handle().clone();
+                    let st = app.state::<TauriState>().app_state.clone();
+                    ingest_native_paths(app, st, paths.clone());
+                }
+                _ => {}
+            },
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running WarpGate");

@@ -867,7 +867,12 @@ unsafe fn pwstr_to_string(pw: PWSTR) -> String {
 }
 
 pub fn pick_folder_dialog(initial_dir: Option<&Path>) -> Option<PathBuf> {
+    pick_folder_dialog_titled("Select WarpDrop Folder", initial_dir)
+}
+
+pub fn pick_folder_dialog_titled(title: &str, initial_dir: Option<&Path>) -> Option<PathBuf> {
     let init_owned = initial_dir.map(|p| p.to_path_buf());
+    let title_owned = title.to_string();
     thread::spawn(move || unsafe {
         let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let need_uninit = hr.is_ok();
@@ -876,7 +881,7 @@ pub fn pick_folder_dialog(initial_dir: Option<&Path>) -> Option<PathBuf> {
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let opts = dialog.GetOptions().unwrap_or_default();
             let _ = dialog.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-            let title_w = to_wide_null("Select WarpDrop Folder");
+            let title_w = to_wide_null(&title_owned);
             let _ = dialog.SetTitle(PCWSTR(title_w.as_ptr()));
             if let Some(ref init_path) = init_owned {
                 if init_path.is_dir() {

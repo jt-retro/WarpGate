@@ -491,6 +491,7 @@
           <span id="connLabel">Pair phone</span>
         </button>
         <button class="btn" id="btnOpenFolder">Folder</button>
+        <button class="btn" id="btnSendFolder" style="display:none">Send folder</button>
         <button class="btn btn-primary" id="btnUpload">Send files</button>
         <input type="file" id="fileInput" multiple style="display:none" />
       </div>
@@ -657,7 +658,7 @@
     </div>
   </div>
 
-  <div class="drop-veil" id="dropVeil"><div class="drop-box">Drop to upload</div></div>
+  <div class="drop-veil" id="dropVeil"><div class="drop-box">Drop files or folders to send</div></div>
 
   <div class="lightbox" id="lightbox">
     <div id="lbContent"></div>
@@ -1311,6 +1312,11 @@
             fwBtn.disabled = false;
           }
         };
+        const sendFolderBtn = document.getElementById("btnSendFolder");
+        if (sendFolderBtn) {
+          sendFolderBtn.style.display = "inline-flex";
+          sendFolderBtn.onclick = () => window.__TAURI__.core.invoke("send_folder").catch((e) => toast("Folder error: " + e));
+        }
         document.getElementById("btnOpenFolder").onclick = () => window.__TAURI__.core.invoke("open_drop_folder");
         window.__TAURI__.core.invoke("get_drop_dir").then((d) => renderDropDir(d)).catch(() => {});
       }
@@ -1407,6 +1413,26 @@
         window.__TAURI__.event.listen("server-status", (ev) => applyServerUI(Boolean(ev.payload)));
         window.__TAURI__.event.listen("drop-dir-updated", (ev) => {
           if (typeof ev.payload === "string") renderDropDir(ev.payload);
+        });
+        window.__TAURI__.event.listen("native-drag-hover", (ev) => {
+          veil.classList.toggle("show", Boolean(ev.payload));
+        });
+        window.__TAURI__.event.listen("native-drop-progress", (ev) => {
+          const p = ev.payload || {};
+          document.getElementById("uploadProg").classList.add("show");
+          document.getElementById("upName").textContent = p.label || "Adding...";
+          const pct = Math.max(0, Math.min(100, Number(p.pct || 0)));
+          document.getElementById("upPct").textContent = pct + "%";
+          document.getElementById("upFill").style.width = pct + "%";
+        });
+        window.__TAURI__.event.listen("native-drop-done", (ev) => {
+          const d = ev.payload || {};
+          document.getElementById("uploadProg").classList.remove("show");
+          const added = d.added || [];
+          const errs = d.errors || [];
+          if (added.length === 1) toast("Added " + added[0]);
+          else if (added.length > 1) toast(`Added ${added.length} items`);
+          if (errs.length) toast(errs[0]);
         });
         window.__TAURI__.core.invoke("get_server_status").then((running) => {
           applyServerUI(running);
