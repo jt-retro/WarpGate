@@ -2,6 +2,8 @@
 
 A lightweight, native Windows desktop app built with **Rust + Tauri v2** that turns your phone into a local Wi-Fi AirDrop, clipboard sync, precision trackpad, live screen viewer, per-app volume mixer, wireless headphones receiver, and Stream Deck for your PC — with zero cloud servers and zero phone app installs required.
 
+![WarpGate Demo](assets/WarpGate.gif)
+
 ## Features
 
 - **Native Windows App & System Tray** — No browser tabs, no black CMD window, and a built-in **Server On / Off** switch in the top bar and tray menu.
